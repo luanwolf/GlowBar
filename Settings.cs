@@ -94,6 +94,7 @@ sealed class SettingsForm : Form
                 Row("", "Lado na barra", "Perto do Iniciar ou perto do relógio", new Control[] { side });
                 Row("", "Repetir e aleatório", "Mostra esses botões no player, quando o app de música permite",
                     new Control[] { Toggle(S.ShuffleRepeat, v => { S.ShuffleRepeat = v; S.Save(); styles?.Reset(); App.I.ShowPlayer(); }) });
+                BuildLists();
                 Section("Volume");
                 Row("", "Aviso de volume", Volume.Ok ? "Troca o aviso de volume do Windows pelo do GlowBar e deixa mudar o volume com a roda do mouse no player" : "Nenhum dispositivo de som encontrado",
                     new Control[] { Toggle(S.VolumeOsd, v => { S.VolumeOsd = v; S.Save(); }) });
@@ -117,8 +118,9 @@ sealed class SettingsForm : Form
                 note.Location = new Point(m + D(2), y - D(4));
                 page.Controls.Add(note);
                 y = note.Bottom + D(10);
-                var card = new Card { Bounds = new Rectangle(m, y, cw, D(512)) };
-                styles = new StylePicker(S.Skin) { Bounds = new Rectangle(D(16), D(16), cw - D(32), D(480)), AccessibleName = "Estilo" };
+                int pickH = D(164) * ((Skin.All.Length + 1) / 2) - D(12); // cada linha da grade: 152 de prévia + 12 de espaço
+                var card = new Card { Bounds = new Rectangle(m, y, cw, pickH + D(32)) };
+                styles = new StylePicker(S.Skin) { Bounds = new Rectangle(D(16), D(16), cw - D(32), pickH), AccessibleName = "Estilo" };
                 styles.Changed += (s, e) => { S.Skin = styles.Value; S.Save(); App.I.RefreshTheme(); App.I.ShowPlayer(); };
                 card.Controls.Add(styles);
                 page.Controls.Add(card);
@@ -138,6 +140,102 @@ sealed class SettingsForm : Form
         }
     }
 
+    /// <summary>
+    /// Spotify (login com o app de desenvolvedor do próprio usuário) e a extensão do navegador. As duas linhas têm o
+    /// mesmo desenho: descrição curta, uma linha de links embaixo, luz de status e um botão da mesma largura à direita.
+    /// Mensagens longas (instruções, erros) vão para um aviso, para a linha não mudar de tamanho.
+    /// </summary>
+    void BuildLists()
+    {
+        Section("Lista de músicas no player");
+        int btnW = D(124);
+        Panel Line(params Control[] cs) // linha embaixo da descrição, do tamanho do que tem dentro
+        {
+            var pn = new Panel { Height = D(30), BackColor = CardBg };
+            pn.Controls.AddRange(cs);
+            return pn;
+        }
+        // enfileira os itens pedidos e encolhe o painel para não cobrir os botões (Visible não serve: a página ainda está oculta)
+        void Fit(Panel pn, params Control[] shown)
+        {
+            int x = 0;
+            foreach (Control c in pn.Controls) c.Visible = Array.IndexOf(shown, c) >= 0;
+            foreach (var c in shown) { c.Location = new Point(x, (pn.Height - c.Height) / 2); x = c.Right + D(8); }
+            pn.Width = Math.Max(1, x - D(8));
+        }
+
+        // Spotify
+        var sp = App.I.Spotify;
+        var spStatus = new StatusLight();
+        var connect = new RoundButton("Desconectar") { Width = btnW };
+        var id = new TextBox { Text = sp.ClientId ?? "", Width = D(200), Font = UiFont(9.5f), BorderStyle = BorderStyle.FixedSingle, BackColor = CardBg, ForeColor = Fg, AccessibleName = "Client ID do Spotify" };
+        var dash = new RoundButton("Painel do Spotify", RoundButton.Kind.Link, "").Also(b => b.Click += (s, e) => System.Diagnostics.Process.Start("https://developer.spotify.com/dashboard"));
+        var spLine = Line(id, dash);
+        string SpotifyText() => sp.Connected ? (sp.User != null ? $"Conta: {sp.User}" : "Playlist e fila do Spotify no player") : "Cole o Client ID do seu app";
+        var desc = Row("", "Spotify", SpotifyText(), new Control[] { spStatus, connect }, 0, spLine);
+        void ShowSpotify()
+        {
+            bool on = sp.Connected;
+            spStatus.Set(on ? StatusLight.State.On : StatusLight.State.Off, on ? "Conectado" : "Desconectado");
+            connect.Text = on ? "Desconectar" : "Conectar";
+            connect.Invalidate();
+            if (on) Fit(spLine, dash); else Fit(spLine, id, dash);
+            desc.Text = SpotifyText();
+        }
+        ShowSpotify();
+        connect.Click += async (s, e) =>
+        {
+            if (sp.Connected) { sp.Disconnect(); ShowSpotify(); App.I.SyncWidget(); return; }
+            connect.Enabled = false;
+            desc.Text = "Termine o login no navegador";
+            string err = await sp.Connect(id.Text);
+            connect.Enabled = true;
+            ShowSpotify();
+            App.I.SyncWidget(); // o botão da lista no widget depende do Spotify conectado
+            if (err != null) ConfirmDialog.Info(this, "Spotify", err);
+        };
+
+        // extensão: a luz acompanha a conexão ao vivo
+        var bridge = App.I.Bridge;
+        var extStatus = new StatusLight();
+        var install = new RoundButton("Instalar") { Width = btnW };
+        var folder = new RoundButton("Abrir a pasta", RoundButton.Kind.Link, "").Also(b => b.Click += (s, e) => OpenFolder());
+        var extLine = Line(folder);
+        Fit(extLine, folder);
+        string ExtText() => !bridge.Connected ? "YouTube Music e SoundCloud"
+            : bridge.Outdated ? "Recarregue a extensão no navegador"
+            : $"YouTube Music e SoundCloud, v{bridge.ExtVersion}";
+        var extDesc = Row("", "Extensão do navegador", ExtText(), new Control[] { extStatus, install }, 0, extLine);
+        void ShowExtension()
+        {
+            if (!bridge.Connected) extStatus.Set(StatusLight.State.Off, "Não conectada");
+            else if (bridge.Outdated) extStatus.Set(StatusLight.State.Warn, "Desatualizada");
+            else extStatus.Set(StatusLight.State.On, "Conectada");
+            install.Text = bridge.Connected ? "Atualizar" : "Instalar";
+            install.Invalidate();
+            extDesc.Text = ExtText();
+        }
+        ShowExtension();
+        void OpenFolder()
+        {
+            try
+            {
+                Bridge.Extract();
+                System.Diagnostics.Process.Start("explorer.exe", "\"" + Bridge.Folder + "\"");
+            }
+            catch (Exception ex) { ConfirmDialog.Info(this, "Extensão do navegador", "Não deu para criar a pasta: " + ex.Message); }
+        }
+        install.Click += (s, e) =>
+        {
+            OpenFolder();
+            ConfirmDialog.Info(this, "Extensão do navegador", bridge.Connected
+                ? "Os arquivos da extensão foram atualizados. Na página de extensões do navegador, clique em Recarregar na extensão do GlowBar."
+                : "1. No navegador, abra a página de extensões (edge://extensions, chrome://extensions ou brave://extensions).\n2. Ligue o modo de desenvolvedor.\n3. Clique em \"Carregar sem compactação\" e escolha a pasta que acabou de abrir.");
+        };
+        Action changed = () => ShowExtension();
+        bridge.Changed += changed;
+        FormClosed += (s, e) => bridge.Changed -= changed;
+    }
     void ShowPage(int i)
     {
         for (int j = 0; j < pages.Length; j++) pages[j].Visible = j == i;
@@ -162,6 +260,8 @@ sealed class SettingsForm : Form
             var back = parent is Card ? CardBg : Bg;
             if (c is Label l) { l.ForeColor = (string)l.Tag == "sub" ? FgSub : Fg; l.BackColor = back; }
             if (c is PictureBox p) p.BackColor = back;
+            if (c is Panel && parent is Card) c.BackColor = back; // painel dentro de um cartão (Client ID do Spotify)
+            if (c is TextBox tb) { tb.BackColor = back; tb.ForeColor = Fg; }
             Walk(c);
         }
     }
@@ -183,7 +283,8 @@ sealed class SettingsForm : Form
     }
 
     /// <summary>Linha do Win11: ícone, título e descrição à esquerda, controles à direita.</summary>
-    void Row(string glyph, string title, string desc, Control[] right, int h = 0, Control below = null)
+    /// <returns>O texto de descrição, para quem quiser trocá-lo depois (cabe até a altura de três linhas).</returns>
+    Label Row(string glyph, string title, string desc, Control[] right, int h = 0, Control below = null)
     {
         int pad = D(18), tx = pad + D(38);
 
@@ -195,6 +296,7 @@ sealed class SettingsForm : Form
         var d = Lbl(desc, UiFont(9f), true);
         t.Size = t.GetPreferredSize(new Size(textW, 0));
         d.Size = d.GetPreferredSize(new Size(textW, 0));
+        d.Width = Math.Max(d.Width, textW);
         int block = t.Height + d.Height + (below != null ? D(4) + below.Height : 0);
         int rh = Math.Max(D(h > 0 ? h : 68), block + D(24)), top = (rh - block) / 2;
 
@@ -219,6 +321,7 @@ sealed class SettingsForm : Form
         if (right.Length == 1 && right[0] is ToggleSwitch ts) t.Click += (s, e) => ts.Checked = !ts.Checked;
         page.Controls.Add(card);
         y += rh + D(4);
+        return d;
     }
 
     static ToggleSwitch Toggle(bool v, Action<bool> changed)

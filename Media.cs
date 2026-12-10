@@ -14,11 +14,14 @@ namespace GlowBar;
 sealed class NowPlaying
 {
     public string Title, Artist;
+    public string Source; // app que toca (Spotify.exe, msedge.exe...)
     public Bitmap Art;
     public bool Playing, Shuffle, CanShuffle, CanRepeat;
     public int Repeat; // 0 desligado, 1 esta música, 2 a lista
     public TimeSpan Position, Duration;
     public DateTime PositionAt;
+
+    public NowPlaying Copy() => (NowPlaying)MemberwiseClone();
 
     /// <summary>Posição estimada agora (o Windows só avisa a posição de tempos em tempos).</summary>
     public TimeSpan Now
@@ -105,6 +108,7 @@ sealed class Media
                 t = new NowPlaying
                 {
                     Title = props.Title,
+                    Source = s.SourceAppUserModelId,
                     Artist = string.IsNullOrEmpty(props.Artist) ? props.AlbumArtist : props.Artist,
                     Playing = info.PlaybackStatus == PlaybackStatus.Playing,
                     Shuffle = info.IsShuffleActive == true,

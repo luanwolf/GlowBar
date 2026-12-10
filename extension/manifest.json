@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "GlowBar",
+  "version": "1.1.0",
+  "description": "Mostra a fila do YouTube Music e do SoundCloud no player do GlowBar e deixa escolher a música, o aleatório e o repetir por lá.",
+  "background": { "service_worker": "background.js" },
+  "permissions": ["scripting"],
+  "host_permissions": ["https://music.youtube.com/*", "https://soundcloud.com/*"],
+  "content_scripts": [
+    {
+      "matches": ["https://music.youtube.com/*", "https://soundcloud.com/*"],
+      "js": ["content.js"]
+    }
+  ],
+  "icons": { "128": "icon128.png" }
+}

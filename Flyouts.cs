@@ -139,6 +139,17 @@ abstract class Flyout : Form
     }
 
     protected virtual void OnOpen(bool wasOnScreen) { }
+    protected virtual void OnHidden() { }
+
+    /// <summary>Muda a altura deixando parada a borda mais perto da barra de tarefas (aberto embaixo, cresce para cima).</summary>
+    protected void SetHeight(int h)
+    {
+        if (h == Height) return;
+        var wa = Screen.FromPoint(home).WorkingArea;
+        if (home.Y + Height / 2 > wa.Top + wa.Height / 2) home.Y = Math.Max(wa.Top, home.Y - (h - Height));
+        Native.SetWindowPos(Handle, IntPtr.Zero, home.X, home.Y, Width, h, 0x14); // NOZORDER|NOACTIVATE
+        Invalidate();
+    }
 
     /// <summary>Começa a sumir agora.</summary>
     public void Dismiss()
@@ -175,7 +186,7 @@ abstract class Flyout : Form
         else
         {
             double x = (t - EnterMs - hold) / ExitMs;
-            if (x >= 1) { timer.Stop(); Hide(); return; }
+            if (x >= 1) { timer.Stop(); Hide(); OnHidden(); return; }
             vis = 1 - Ease(x); slide = 0;
         }
 
@@ -299,8 +310,14 @@ sealed class LockOsd : Flyout
 sealed class MediaFlyout : Flyout
 {
     public const int W = 380, H = 128;
-    // ids dos botões: 0 voltar, 1 play/pausa, 2 avançar, 3 aleatório, 4 repetir
+    const int Row = 30, Rows = 7, Header = 34, ListH = Header + Rows * Row + 10;
+    // ids dos botões: 0 voltar, 1 play/pausa, 2 avançar, 3 aleatório, 4 repetir, 5 lista; 100+ = linha da lista
     int hot = -1, pressed = -1;
+    bool listOpen;
+    string source;        // "spotify", "ext" ou nulo (sem lista para este app)
+    TrackList spotifyList;
+    int scroll;
+    TrackList ListShown => source == "spotify" ? spotifyList : source == "ext" ? App.I.Bridge.List : null;
     string note;          // aviso curto no lugar do tempo ("este app não deixa...")
     DateTime noteUntil;
 
@@ -331,27 +348,127 @@ sealed class MediaFlyout : Flyout
             fade.Restart();
             Kick();
         }
+        bool songChanged = key != shownKey;
         shownKey = key; shownArt = t?.Art;
+        if (songChanged) marquee.Restart();
+        if (listOpen && songChanged) LoadList(); // a música atual na lista mudou
         if (Visible) Invalidate();
     }
 
-    protected override bool Animate(double t) => fadeFrom != null;
+    protected override bool Animate(double t) => fadeFrom != null || moving;
+    readonly Stopwatch marquee = Stopwatch.StartNew(); // relógio do letreiro: zera a cada música
+    bool moving;                                         // título ou artista correndo agora
+    protected override void OnOpen(bool wasOnScreen) { if (!wasOnScreen) marquee.Restart(); }
 
-    protected override void OnMouseWheel(MouseEventArgs e) { App.I.WheelVolume(e.Delta); base.OnMouseWheel(e); }
+    /// <summary>A música atual vem de uma aba com a extensão (o navegador sozinho não deixa mudar aleatório e repetir).</summary>
+    static bool ViaExtension => App.I.Bridge.Matches(App.I.Media.Current);
+
+    /// <summary>A música atual, com aleatório e repetir da extensão quando ela controla a aba.</summary>
+    static NowPlaying Track()
+    {
+        var t = App.I.Media.Current;
+        if (!ViaExtension) return t;
+        var l = App.I.Bridge.List;
+        var c = t.Copy();
+        c.CanShuffle = c.CanRepeat = true;
+        c.Shuffle = l.Shuffle == true;
+        c.Repeat = l.Repeat;
+        return c;
+    }
+
+    /// <summary>Tem lista para mostrar? Também decide o botão da lista no widget.</summary>
+    public static bool ListAvailable(NowPlaying t) => ListSource(t) != null;
+
+    /// <summary>De onde vem a lista da música atual: Spotify pela API ou a extensão do navegador.</summary>
+    static string ListSource(NowPlaying t)
+    {
+        if (t == null) return null;
+        if ((t.Source ?? "").IndexOf("spotify", StringComparison.OrdinalIgnoreCase) >= 0) return App.I.Spotify.Connected ? "spotify" : null;
+        return App.I.Bridge.Matches(t) ? "ext" : null;
+    }
+
+    /// <summary>A extensão mandou outra fila.</summary>
+    public void ListChanged()
+    {
+        if (listOpen && source != "spotify") { source = ListSource(App.I.Media.Current); FollowCurrent(); }
+        if (Visible) Invalidate();
+    }
+
+    async void LoadList()
+    {
+        source = ListSource(App.I.Media.Current);
+        if (source == "ext") App.I.Bridge.Request();
+        else if (source == "spotify")
+        {
+            var l = await App.I.Spotify.Load();
+            if (!listOpen) return;
+            spotifyList = l;
+        }
+        FollowCurrent();
+        Invalidate();
+    }
+
+    int followed = -2;
+    /// <summary>Rola até a música que está tocando quando ela muda (sem brigar com a rolagem do usuário).</summary>
+    void FollowCurrent()
+    {
+        var l = ListShown;
+        if (l == null || l.Current == followed) return;
+        followed = l.Current;
+        if (l.Current >= 0) scroll = Math.Max(0, Math.Min(l.Current - 1, l.Items.Count - Rows));
+    }
+
+    public void ToggleList()
+    {
+        listOpen = !listOpen;
+        SetHeight(D(listOpen ? H + ListH : H));
+        if (listOpen) { followed = -2; LoadList(); }
+    }
+
+    protected override void OnHidden()
+    {
+        listOpen = false;
+        Height = D(H);
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        if (listOpen && e.Y > D(H) && ListShown is TrackList l)
+        {
+            scroll = Math.Max(0, Math.Min(scroll - Math.Sign(e.Delta) * 2, l.Items.Count - Rows));
+            hot = Hit(e.Location);
+            Invalidate();
+        }
+        else App.I.WheelVolume(e.Delta);
+        base.OnMouseWheel(e);
+    }
 
     /// <summary>Retângulo de cada botão, pelo id; vazio quando o botão não aparece.</summary>
-    static RectangleF[] Buttons(float w, float h)
+    static RectangleF[] Buttons(float w, float h, bool list)
     {
         bool extra = App.I.S.ShuffleRepeat;
         int[] order = extra ? new[] { 3, 0, 1, 2, 4 } : new[] { 0, 1, 2 };
         float p = D(14), tx = h, bw = extra ? D(36) : D(40), bh = D(32), gap = extra ? D(4) : D(6), y = h - p - bh;
         float x = tx + (w - tx - p - (order.Length * bw + (order.Length - 1) * gap)) / 2;
-        var r = new RectangleF[5];
+        var r = new RectangleF[6];
         foreach (int id in order) { r[id] = new RectangleF(x, y, bw, bh); x += bw + gap; }
+        if (list) r[5] = new RectangleF(w - p - D(28), p - D(4), D(28), D(28));
         return r;
     }
 
-    int Hit(Point pt) { var b = Buttons(Width, Height); for (int i = 0; i < b.Length; i++) if (!b[i].IsEmpty && b[i].Contains(pt)) return i; return -1; }
+    bool HasList => listOpen || ListSource(App.I.Media.Current) != null;
+
+    int Hit(Point pt)
+    {
+        var b = Buttons(Width, D(H), HasList);
+        for (int i = 0; i < b.Length; i++) if (!b[i].IsEmpty && b[i].Contains(pt)) return i;
+        if (listOpen && ListShown is TrackList l && pt.Y >= D(H + Header) && pt.Y < D(H + Header + Rows * Row))
+        {
+            int i = scroll + (pt.Y - D(H + Header)) / D(Row);
+            if (i < l.Items.Count) return 100 + i;
+        }
+        return -1;
+    }
 
     protected override void OnMouseMove(MouseEventArgs e) { int h = Hit(e.Location); if (h != hot) { hot = h; Invalidate(); } base.OnMouseMove(e); }
     protected override void OnMouseLeave(EventArgs e) { hot = pressed = -1; Invalidate(); base.OnMouseLeave(e); }
@@ -368,8 +485,16 @@ sealed class MediaFlyout : Flyout
                 case 0: m.Previous(); break;
                 case 1: m.PlayPause(); break;
                 case 2: m.Next(); break;
+                case 3 or 4 when ViaExtension && App.I.Bridge.Outdated: Note("Atualize a extensão do GlowBar nas configurações"); break;
+                case 3 when ViaExtension:
+                    App.I.Bridge.Command("shuffle");
+                    if (App.I.Bridge.List.Shuffle == null) Note("A fila foi embaralhada"); // no YouTube Music é uma ação, não fica ligado
+                    break;
+                case 4 when ViaExtension: App.I.Bridge.Command("repeat"); break;
                 case 3: if (m.Current?.CanShuffle == true) m.ToggleShuffle(); else Note("Este app não deixa ativar o aleatório"); break;
                 case 4: if (m.Current?.CanRepeat == true) m.CycleRepeat(); else Note("Este app não deixa mudar o repetir"); break;
+                case 5: ToggleList(); break;
+                default: PlayRow(h - 100); break;
             }
         }
         pressed = -1;
@@ -377,44 +502,123 @@ sealed class MediaFlyout : Flyout
         base.OnMouseUp(e);
     }
 
-    void Note(string text) { note = text; noteUntil = DateTime.UtcNow.AddSeconds(2.5); }
+    void Note(string text) { note = text; noteUntil = DateTime.UtcNow.AddSeconds(3.5); Kick(); }
+
+    async void PlayRow(int i)
+    {
+        var l = ListShown;
+        if (l == null || i >= l.Items.Count) return;
+        if (source == "ext") { App.I.Bridge.Play(i); return; }
+        if (await App.I.Spotify.Play(l, i) is string err) { Note(err); return; }
+        await System.Threading.Tasks.Task.Delay(800); // o Spotify demora um pouco para refletir a troca
+        if (listOpen) LoadList();
+    }
 
     protected override void Render(Graphics g)
     {
         if (note != null && DateTime.UtcNow > noteUntil) note = null;
-        Paint(g, Skin.Current, Width, Height, App.I.Media.Current, hot, pressed, note);
+        moving = Paint(g, Skin.Current, Width, D(H), Track(), hot, pressed, note, HasList, listOpen, marquee.Elapsed.TotalSeconds);
+        if (listOpen) PaintList(g, Skin.Current);
         if (fadeFrom == null) return;
         double x = fade.Elapsed.TotalMilliseconds / FadeMs;
         if (x >= 1) { fadeFrom.Dispose(); fadeFrom = null; return; }
         using var ia = new ImageAttributes();
         ia.SetColorMatrix(new ColorMatrix { Matrix33 = (float)(1 - Ease(x)) });
-        g.DrawImage(fadeFrom, new Rectangle(0, 0, Width, Height), 0, 0, fadeFrom.Width, fadeFrom.Height, GraphicsUnit.Pixel, ia);
+        int fh = Math.Min(fadeFrom.Height, D(H)); // só a parte de cima: a lista se atualiza sozinha
+        g.DrawImage(fadeFrom, new Rectangle(0, 0, fadeFrom.Width, fh), 0, 0, fadeFrom.Width, fh, GraphicsUnit.Pixel, ia);
     }
 
-    public static new void Paint(Graphics g, Skin s, float w, float h, NowPlaying t, int hot, int pressed, string note = null)
+    void PaintList(Graphics g, Skin s)
+    {
+        float p = D(14), top = D(H), w = Width;
+        using (var pen = new Pen(Color.FromArgb(45, s.Fg))) g.DrawLine(pen, p, top, w - p, top);
+        var l = ListShown;
+        string head = source == null ? "Sem lista" : l == null ? "Carregando…" : l.Name ?? l.Service;
+        s.Text(g, head, s.Title(10.5f), s.Fg, new RectangleF(p, top + D(4), w - 2 * p - D(100), D(Header - 6)));
+        if (l != null) s.Text(g, l.Service, s.Body(8f), s.Sub, new RectangleF(w - p - D(100), top + D(4), D(100), D(Header - 6)), StringAlignment.Far);
+
+        var body = new RectangleF(p, top + D(Header), w - 2 * p, D(Rows * Row));
+        string msg = source == null
+            ? (App.I.Media.Current?.Source ?? "").IndexOf("spotify", StringComparison.OrdinalIgnoreCase) >= 0
+                ? "Conecte o Spotify nas configurações para ver a lista"
+                : "Para YouTube Music e SoundCloud, instale a extensão do GlowBar no navegador (Configurações > Player de mídia)"
+            : l?.Note ?? (l != null && l.Items.Count == 0 ? "A lista está vazia" : null);
+        if (msg != null)
+        {
+            using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+            using var b = new SolidBrush(s.Sub);
+            g.DrawString(msg, s.Body(9f), b, RectangleF.Inflate(body, -D(16), -D(16)), sf);
+            return;
+        }
+        if (l == null) return;
+
+        for (int r = 0; r < Rows && scroll + r < l.Items.Count; r++)
+        {
+            int i = scroll + r;
+            var it = l.Items[i];
+            bool cur = i == l.Current, over = hot == 100 + i;
+            var rc = new RectangleF(body.X - D(4), body.Y + r * D(Row) + D(1), body.Width + D(8), D(Row) - D(2));
+            s.Row(g, rc, over || pressed == 100 + i, cur);
+            var fg = cur ? s.Hi : s.Fg;
+            if (cur) s.Glyph(g, "", 8f, s.Hi, new RectangleF(rc.X, rc.Y, D(28), rc.Height));
+            else s.Text(g, (i + 1).ToString(), s.Body(8f), s.Sub, new RectangleF(rc.X, rc.Y, D(28), rc.Height), StringAlignment.Center);
+            float tx = rc.X + D(30), tw = rc.Width - D(36), split = tw * 0.62f;
+            s.Text(g, it.Title, s.Body(9.5f), fg, new RectangleF(tx, rc.Y, split, rc.Height));
+            s.Text(g, it.Artist, s.Body(8.5f), s.Sub, new RectangleF(tx + split + D(8), rc.Y, tw - split - D(8), rc.Height));
+        }
+
+        if (l.Items.Count > Rows) // barrinha de rolagem
+        {
+            float track = body.Height, th = Math.Max(D(16), track * Rows / l.Items.Count), ty = body.Y + (track - th) * scroll / (l.Items.Count - Rows);
+            using var b = new SolidBrush(Color.FromArgb(90, s.Sub));
+            g.FillRectangle(b, w - D(5), ty, D(2), th);
+        }
+    }
+
+    /// <returns>true se o título ou o artista estão correndo (precisa redesenhar).</returns>
+    /// <param name="marquee">segundos do letreiro; negativo deixa o texto parado com reticências (prévias)</param>
+    public static new bool Paint(Graphics g, Skin s, float w, float h, NowPlaying t, int hot, int pressed, string note = null, bool list = false, bool listOpen = false, double marquee = -1)
     {
         float p = D(14), a = h - 2 * p;
         var art = new RectangleF(p, p, a, a);
         s.Art(g, t?.Art, art);
 
-        float tx = art.Right + D(14), tw = w - tx - p;
-        s.Text(g, t?.Title ?? "Nada tocando", s.Title(12f), s.Fg, new RectangleF(tx, p - D(2), tw, D(24)));
-        s.Text(g, t != null ? t.Artist ?? "" : "Abra um app de música", s.Body(9.5f), s.Sub, new RectangleF(tx, p + D(20), tw, D(20)));
+        float tx = art.Right + D(14), tw = w - tx - p - (list ? D(30) : 0);
+        bool moving = false;
+        var titleR = new RectangleF(tx, p - D(2), tw, D(24));
+        var artistR = new RectangleF(tx, p + D(20), tw, D(20));
+        if (t != null && marquee >= 0)
+        {
+            moving |= s.Marquee(g, t.Title, s.Title(12f), s.Fg, titleR, marquee);
+            moving |= s.Marquee(g, t.Artist ?? "", s.Body(9.5f), s.Sub, artistR, marquee);
+        }
+        else
+        {
+            s.Text(g, t?.Title ?? "Nada tocando", s.Title(12f), s.Fg, titleR);
+            s.Text(g, t != null ? t.Artist ?? "" : "Abra um app de música", s.Body(9.5f), s.Sub, artistR);
+        }
 
-        if (note != null) s.Text(g, note, s.Body(8f), s.Sub, new RectangleF(tx, p + D(46), tw, D(24)));
+        float bw = w - tx - p; // a barra de tempo usa a largura toda, até embaixo do botão da lista
+        if (note != null) s.Text(g, note, s.Body(8f), s.Sub, new RectangleF(tx, p + D(46), bw, D(24)));
         else if (t != null && t.Duration > TimeSpan.Zero)
         {
             var now = t.Now;
-            s.Bar(g, new RectangleF(tx, p + D(48), tw, D(4)), (float)(now.TotalSeconds / t.Duration.TotalSeconds));
-            var tr = new RectangleF(tx, p + D(54), tw, D(16));
+            s.Bar(g, new RectangleF(tx, p + D(48), bw, D(4)), (float)(now.TotalSeconds / t.Duration.TotalSeconds));
+            var tr = new RectangleF(tx, p + D(54), bw, D(16));
             s.Text(g, Time(now), s.Body(8f), s.Sub, tr);
             s.Text(g, Time(t.Duration), s.Body(8f), s.Sub, tr, StringAlignment.Far);
         }
 
-        var b = Buttons(w, h);
+        var b = Buttons(w, h, list);
         for (int i = 0; i < b.Length; i++)
         {
             if (b[i].IsEmpty) continue;
+            if (i == 5) // lista: botão pequeno no canto, afundado enquanto a lista está aberta
+            {
+                s.Button(g, b[5], hot == 5, pressed == 5 || listOpen);
+                s.Glyph(g, "", 10f, s.ButtonFg, b[5]);
+                continue;
+            }
             // repetir e aleatório se comportam como os outros botões; ligado aparece afundado, em todos os estilos
             bool on = t != null && (i == 3 ? t.CanShuffle && t.Shuffle : i == 4 && t.CanRepeat && t.Repeat != 0);
             if (t != null) s.Button(g, b[i], hot == i, pressed == i || on);
@@ -432,6 +636,7 @@ sealed class MediaFlyout : Flyout
                 g.FillEllipse(dot, b[i].X + (b[i].Width - d) / 2, b[i].Bottom - d - D(1), d, d);
             }
         }
+        return moving;
     }
 
     static string Time(TimeSpan t) => t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : t.ToString(@"m\:ss");
@@ -448,10 +653,15 @@ sealed class TaskbarWidget : Form
     readonly Native.WinEventProc proc; // referência viva para o GC
     readonly IntPtr winHook, moveHook;
     readonly int taskbarCreated = Native.RegisterWindowMessage("TaskbarCreated");
-    bool hover, hoverBtn;
+    bool hover;
+    int hoverBtn = -1;                                   // 0 play/pausa, 1 lista
+    readonly Timer tick = new() { Interval = 33 };       // só roda com o letreiro correndo
+    readonly Stopwatch marquee = Stopwatch.StartNew();
+    string shownKey;
 
     public TaskbarWidget()
     {
+        tick.Tick += (s, e) => Redraw();
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
@@ -520,17 +730,23 @@ sealed class TaskbarWidget : Form
         if (!App.I.S.Widget || t == null || !Taskbar(out var bar, out var tray))
         {
             if (Visible) Hide();
+            tick.Stop();
             return;
         }
         int h = bar.Height - D(10), w = D(250), y = bar.Top + (bar.Height - h) / 2;
         int x = App.I.S.WidgetSide == 1 && !tray.IsEmpty ? tray.Left - w - D(8) : bar.Left + D(12);
         var nb = new Rectangle(x, y, w, h);
+        string key = t.Title + "\n" + t.Artist;
+        if (key != shownKey) { shownKey = key; marquee.Restart(); }
         if (redraw || nb != Bounds || !Visible) { Bounds = nb; Redraw(); } // arrastar janelas não custa redesenho
         if (!Visible) Show();
         Native.SetWindowPos(Handle, (IntPtr)(-1), 0, 0, 0, 0, 0x13); // volta para cima da barra
     }
 
     RectangleF Btn => new(Width - D(36), (Height - D(30)) / 2f, D(30), D(30));
+    RectangleF ListBtn => new(Width - D(68), (Height - D(30)) / 2f, D(30), D(30));
+    bool HasList => MediaFlyout.ListAvailable(App.I.Media.Current);
+    int HitBtn(Point pt) => Btn.Contains(pt) ? 0 : HasList && ListBtn.Contains(pt) ? 1 : -1;
 
     void Redraw()
     {
@@ -543,11 +759,22 @@ sealed class TaskbarWidget : Form
             s.WidgetBack(g, new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), hover);
             float a = Height - D(8);
             s.Art(g, t.Art, new RectangleF(D(4), D(4), a, a));
-            float tx = D(4) + a + D(8), tw = Btn.X - tx - D(4);
-            s.Text(g, t.Title, s.Title(9f), s.WidgetFg, new RectangleF(tx, D(3), tw, Height / 2f - D(2)), StringAlignment.Near, StringAlignment.Far);
-            s.Text(g, t.Artist ?? "", s.Body(8.5f), s.WidgetSub, new RectangleF(tx, Height / 2f, tw, Height / 2f - D(3)), StringAlignment.Near, StringAlignment.Near);
-            if (hoverBtn) s.Button(g, Btn, true, false);
-            s.Glyph(g, t.Playing ? "" : "", 11f, hoverBtn && s is (XpSkin or SevenSkin) ? s.ButtonFg : s.WidgetFg, Btn); // botões claros pedem ícone escuro
+            bool list = HasList;
+            float tx = D(4) + a + D(8), tw = (list ? ListBtn.X : Btn.X) - tx - D(4);
+            // no Fluent, o mesmo texto da barra do Windows: peso normal e espaçamento natural das letras (sem grid fit)
+            bool fluent = s is FluentSkin;
+            if (fluent) g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+            double mt = marquee.Elapsed.TotalSeconds;
+            bool moving = s.Marquee(g, t.Title, fluent ? s.Body(9f) : s.Title(9f), s.WidgetFg, new RectangleF(tx, D(3), tw, Height / 2f - D(2)), mt, StringAlignment.Far);
+            moving |= s.Marquee(g, t.Artist ?? "", s.Body(8.5f), s.WidgetSub, new RectangleF(tx, Height / 2f, tw, Height / 2f - D(3)), mt, StringAlignment.Near);
+            tick.Enabled = moving;
+            if (hoverBtn == 0) s.Button(g, Btn, true, false);
+            s.Glyph(g, t.Playing ? "" : "", 11f, hoverBtn == 0 && s is (XpSkin or SevenSkin) ? s.ButtonFg : s.WidgetFg, Btn); // botões claros pedem ícone escuro
+            if (list)
+            {
+                if (hoverBtn == 1) s.Button(g, ListBtn, true, false);
+                s.Glyph(g, "", 10f, hoverBtn == 1 && s is (XpSkin or SevenSkin) ? s.ButtonFg : s.WidgetFg, ListBtn);
+            }
         }
         var pos = new Native.POINT { X = Left, Y = Top };
         var size = new Native.SIZE { W = Width, H = Height };
@@ -558,19 +785,23 @@ sealed class TaskbarWidget : Form
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
-        bool b = Btn.Contains(e.Location);
+        int b = HitBtn(e.Location);
         if (!hover || b != hoverBtn) { hover = true; hoverBtn = b; Redraw(); }
         base.OnMouseMove(e);
     }
 
-    protected override void OnMouseLeave(EventArgs e) { hover = hoverBtn = false; Redraw(); base.OnMouseLeave(e); }
+    protected override void OnMouseLeave(EventArgs e) { hover = false; hoverBtn = -1; Redraw(); base.OnMouseLeave(e); }
 
     protected override void OnMouseUp(MouseEventArgs e)
     {
         if (e.Button == MouseButtons.Left)
         {
-            if (Btn.Contains(e.Location)) App.I.Media.PlayPause();
-            else App.I.TogglePlayer(Bounds);
+            switch (HitBtn(e.Location))
+            {
+                case 0: App.I.Media.PlayPause(); break;
+                case 1: App.I.ShowList(Bounds); break;
+                default: App.I.TogglePlayer(Bounds); break;
+            }
         }
         base.OnMouseUp(e);
     }
@@ -582,6 +813,7 @@ sealed class TaskbarWidget : Form
         if (winHook != IntPtr.Zero) Native.UnhookWinEvent(winHook);
         if (moveHook != IntPtr.Zero) Native.UnhookWinEvent(moveHook);
         surface.Dispose();
+        tick.Dispose();
         base.Dispose(disposing);
     }
 }

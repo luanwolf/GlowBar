@@ -142,6 +142,40 @@ sealed class ToggleSwitch : FluentControl
 }
 
 /// <summary>Botão em pílula que liga/desliga, com marca de seleção (usado para escolher as teclas).</summary>
+/// <summary>Luz de status com texto: verde conectado, amarela atenção, cinza desligado.</summary>
+sealed class StatusLight : Control
+{
+    public enum State { Off, On, Warn }
+    State state;
+
+    public StatusLight()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        Font = UiFont(9.5f);
+        Size = new Size(D(130), D(28)); // largura fixa: os botões ao lado não pulam quando o texto muda
+        AccessibleRole = AccessibleRole.StaticText;
+    }
+
+    public void Set(State s, string text) { state = s; Text = text; AccessibleName = text; Invalidate(); }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(CardBg);
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        var dot = state switch
+        {
+            State.On => Dark ? H(0x6CCB5F) : H(0x0F7B0F),   // verde de "sucesso" do Windows 11
+            State.Warn => Dark ? H(0xFCE100) : H(0x9D5D00), // amarelo de "atenção"
+            _ => FgSub,
+        };
+        float d = D(10);
+        using (var b = new SolidBrush(dot)) g.FillEllipse(b, D(2), (Height - d) / 2f, d, d);
+        TextRenderer.DrawText(g, Text, Font, new Rectangle(D(18), 0, Width - D(18), Height), state == State.Off ? FgSub : Fg,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
+    }
+}
+
 sealed class Chip : FluentControl
 {
     bool on;
@@ -398,6 +432,13 @@ sealed class ConfirmDialog : Form
         return d.ShowDialog(owner) == DialogResult.OK;
     }
 
+    /// <summary>Só um aviso, com um botão "Entendi".</summary>
+    public static void Info(IWin32Window owner, string title, string text)
+    {
+        using var d = new ConfirmDialog(title, text, null);
+        d.ShowDialog(owner);
+    }
+
     ConfirmDialog(string title, string text, string action)
     {
         Text = "GlowBar";
@@ -417,8 +458,9 @@ sealed class ConfirmDialog : Form
 
         var footer = new Panel { BackColor = Bg, Bounds = new Rectangle(0, body.Bottom + p, W, D(80)) };
         int bw = (W - 2 * p - D(8)) / 2;
-        var ok = new RoundButton(action, RoundButton.Kind.Danger) { Bounds = new Rectangle(p, D(24), bw, D(32)) };
-        var cancel = new RoundButton("Cancelar") { Bounds = new Rectangle(p + bw + D(8), D(24), bw, D(32)) };
+        var ok = new RoundButton(action ?? "Entendi", action == null ? RoundButton.Kind.Primary : RoundButton.Kind.Danger) { Bounds = new Rectangle(p, D(24), bw, D(32)) };
+        var cancel = new RoundButton("Cancelar") { Bounds = new Rectangle(p + bw + D(8), D(24), bw, D(32)), Visible = action != null };
+        if (action == null) ok.Bounds = new Rectangle(W - p - bw, D(24), bw, D(32)); // aviso: um botão só, à direita
         ok.Click += (s, e) => DialogResult = DialogResult.OK;
         cancel.Click += (s, e) => DialogResult = DialogResult.Cancel;
         footer.Controls.Add(ok);
@@ -429,7 +471,7 @@ sealed class ConfirmDialog : Form
         Controls.Add(footer);
         ClientSize = new Size(W, footer.Bottom);
         KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) DialogResult = DialogResult.Cancel; };
-        Shown += (s, e) => cancel.Focus(); // padrão seguro: Enter cancela
+        Shown += (s, e) => (action == null ? ok : cancel).Focus(); // padrão seguro: Enter cancela
     }
 
     protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Native.Caption(Handle, CardBg); }

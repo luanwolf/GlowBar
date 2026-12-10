@@ -1,4 +1,4 @@
-# Gera app.ico (16..256 px) do GlowBar: bloco azul-violeta, nota musical e uma barra que brilha embaixo.
+# Gera app.ico (16..256 px) do GlowBar: uma tecla de Caps Lock ocupando o ícone todo, com a luz acesa no canto.
 # Tudo é desenhado numa grade de 256 e escalado para cada tamanho.
 param([string]$Preview)
 Add-Type -AssemblyName System.Drawing
@@ -24,54 +24,44 @@ function Render([int]$s) {
     $g.ScaleTransform($s / 256, $s / 256)
     $small = $s -lt 32
 
-    # sombra suave
+    # o ícone é a própria tecla: corpo escuro embaixo (a borda que dá altura) e a face por cima
+    $m = if ($small) { 4 } else { 10 }
+    $lip = if ($small) { 14 } else { 20 }
+    $body = RoundPath $m $m (256 - 2 * $m) (256 - 2 * $m) 52
+    $g.FillPath((Grad $m (256 - $m) (Col '#2A2F3D') (Col '#14161D')), $body)
+    $fx = $m + 8; $fy = $m + 4; $fw = 256 - 2 * $fx; $fh = 256 - 2 * $m - $lip - 4
+    $face = RoundPath $fx $fy $fw $fh 44
+    $g.FillPath((Grad $fy ($fy + $fh) (Col '#5E6680') (Col '#3B4154')), $face)
     if (-not $small) {
-        for ($i = 10; $i -ge 1; $i--) {
-            $g.FillPath((New-Object System.Drawing.SolidBrush (Col '#1A1040' 8)), (RoundPath (18 - $i) (24 - $i * 0.2) (220 + 2 * $i) (220 + 2 * $i) (56 + $i)))
-        }
-    }
-    # bloco com degradê diagonal azul -> violeta
-    $tile = if ($small) { RoundPath 8 8 240 240 56 } else { RoundPath 18 16 220 220 56 }
-    $tb = New-Object System.Drawing.Drawing2D.LinearGradientBrush (New-Object System.Drawing.PointF 18, 16), (New-Object System.Drawing.PointF 238, 236), (Col '#3FB4FF'), (Col '#6A3DF0')
-    $g.FillPath($tb, $tile)
-    # brilho no alto do bloco
-    if (-not $small) {
-        $g.SetClip($tile)
-        $g.FillEllipse((Grad 0 130 (Col '#FFFFFF' 70) (Col '#FFFFFF' 0)), -40, -90, 336, 220)
-        $g.ResetClip()
-        $g.DrawPath((New-Object System.Drawing.Pen (Col '#FFFFFF' 60), 3), (RoundPath 20 18 216 216 54))
+        $g.DrawPath((New-Object System.Drawing.Pen (Col '#FFFFFF' 55), 3), (RoundPath ($fx + 2) ($fy + 2) ($fw - 4) ($fh - 4) 42))
     }
 
-    # nota musical dupla (colcheias ligadas), desenhada à mão
-    if ($small) { $g.TranslateTransform(128, 110); $g.ScaleTransform(1.15, 1.15); $g.TranslateTransform(-128, -110) }
-    $white = [System.Drawing.Brushes]::White
-    $sw = if ($small) { 16 } else { 12 }
-    foreach ($h in @(@(78, 148), @(150, 132))) {
-        $st = $g.Save()
-        $g.TranslateTransform($h[0] + 22, $h[1] + 15); $g.RotateTransform(-22)
-        $g.FillEllipse($white, -26, -17, 52, 34)
-        $g.Restore($st)
-        $g.FillRectangle($white, $h[0] + 44 - $sw, $h[1] - 86, $sw, 100)   # haste
-    }
-    $beam = New-Object System.Drawing.Drawing2D.GraphicsPath
-    $beam.AddPolygon([System.Drawing.PointF[]]@((New-Object System.Drawing.PointF (122 - $sw), 58), (New-Object System.Drawing.PointF 194, 42), (New-Object System.Drawing.PointF 194, 70), (New-Object System.Drawing.PointF (122 - $sw), 86)))
-    $g.FillPath($white, $beam)
-    $g.ResetTransform(); $g.ScaleTransform($s / 256, $s / 256)
-
-    # a barra que brilha, embaixo
+    # a luz do Caps Lock, acesa no canto da tecla
+    $lx = $fx + $fw - 74; $ly = $fy + 26; $lw = 44; $lh = 16
+    if ($small) { $lx = $fx + $fw - 84; $ly = $fy + 18; $lw = 58; $lh = 26 }
     if (-not $small) {
         $glow = New-Object System.Drawing.Drawing2D.GraphicsPath
-        $glow.AddEllipse(30, 178, 196, 56)
+        $glow.AddEllipse($lx - 26, $ly - 24, $lw + 52, $lh + 48)
         $pb = New-Object System.Drawing.Drawing2D.PathGradientBrush $glow
-        $pb.CenterColor = Col '#8FF3FF' 190; $pb.SurroundColors = @((Col '#8FF3FF' 0))
-        $g.FillPath($pb, $glow)
+        $pb.CenterColor = Col '#5AC8FA' 150; $pb.SurroundColors = @((Col '#5AC8FA' 0))
+        $g.SetClip($face); $g.FillPath($pb, $glow); $g.ResetClip()
     }
-    $bar = if ($small) { RoundPath 44 196 168 30 15 } else { RoundPath 58 198 140 18 9 }
-    $g.FillPath((Grad 196 226 (Col '#FFFFFF') (Col '#BDF6FF')), $bar)
+    $g.FillPath((Grad $ly ($ly + $lh) (Col '#E6FAFF') (Col '#5AC8FA')), (RoundPath $lx $ly $lw $lh ($lh / 2)))
+
+    # seta do Caps Lock, grande, um pouco abaixo do centro
+    $cx = $fx + $fw / 2; $top = $fy + $fh * 0.24; $mid = $fy + $fh * 0.58; $bot = $fy + $fh * 0.86
+    $half = $fw * 0.32; $stem = $fw * 0.135
+    if ($small) { $top = $fy + $fh * 0.3; $mid = $fy + $fh * 0.62; $bot = $fy + $fh * 0.9; $half = $fw * 0.36; $stem = $fw * 0.16 }
+    $arrow = New-Object System.Drawing.Drawing2D.GraphicsPath
+    $arrow.AddPolygon([System.Drawing.PointF[]]@(
+        (New-Object System.Drawing.PointF $cx, $top), (New-Object System.Drawing.PointF ($cx + $half), $mid),
+        (New-Object System.Drawing.PointF ($cx + $stem), $mid), (New-Object System.Drawing.PointF ($cx + $stem), $bot),
+        (New-Object System.Drawing.PointF ($cx - $stem), $bot), (New-Object System.Drawing.PointF ($cx - $stem), $mid),
+        (New-Object System.Drawing.PointF ($cx - $half), $mid)))
+    $g.FillPath((New-Object System.Drawing.SolidBrush (Col '#F2F5FA')), $arrow)
     $g.Dispose()
     $bmp
-}
-if ($Preview) { (Render 256).Save($Preview); return }
+}if ($Preview) { (Render 256).Save($Preview); return }
 
 $sizes = 16, 20, 24, 32, 40, 48, 64, 256
 $pngs = foreach ($s in $sizes) {
@@ -95,4 +85,6 @@ for ($i = 0; $i -lt $sizes.Count; $i++) {
 }
 foreach ($d in $pngs) { $bw.Write($d) }
 $bw.Close()
+# o mesmo ícone para a extensão do navegador
+(Render 128).Save((Join-Path $PSScriptRoot 'extension\icon128.png'), [System.Drawing.Imaging.ImageFormat]::Png)
 "ok: $out"

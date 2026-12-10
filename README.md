@@ -28,8 +28,11 @@ Feito por **Heyash**.
    Pronto: o ícone fica na área de notificação e o app abre junto com o Windows.
 
 > [!TIP]
-> Para atualizar, feche o GlowBar (_Sair_ no ícone da área de notificação) e abra o `GlowBar.exe` da versão nova.
-> Ele substitui a cópia instalada e mantém as suas configurações.
+> Da versão 2.2 em diante, o GlowBar se atualiza sozinho pela última release daqui do GitHub e mantém as suas
+> configurações. Vindo de uma versão mais antiga, feche o GlowBar (_Sair_ no ícone da área de notificação) e abra o
+> `GlowBar.exe` novo uma vez.
+
+O [manual com imagens](MANUAL.md) mostra onde clicar para ligar o Spotify e instalar a extensão do navegador.
 
 ## O que dá pra fazer
 
@@ -47,11 +50,21 @@ Feito por **Heyash**.
 
 | Parte | Detalhe |
 | --- | --- |
-| Widget | Capa, título, artista e play/pausa dentro da barra, perto do Iniciar ou perto do relógio |
+| Widget | Capa, título, artista, play/pausa e lista de músicas dentro da barra, perto do Iniciar ou perto do relógio. Título ou artista grande demais corre devagar, como um letreiro |
 | Player | Clique no widget: capa, progresso, voltar, play/pausa, avançar, repetir e aleatório. Fica aberto enquanto o mouse está em cima |
 | Teclas de mídia | Play, pausa, avançar e voltar do teclado abrem o player por alguns segundos |
 | Troca de música | Título e capa novos entram com um fade curto |
 | Tela cheia | Em jogo, vídeo ou apresentação em tela cheia, o widget some e volta depois |
+| Lista de músicas | Botão no canto do player: mostra a playlist ou a fila e toca a música que você clicar |
+
+### Lista de músicas
+
+O Windows não conta qual é a playlist, então cada serviço tem o seu caminho. Configure em Configurações > Player de mídia. O [manual](MANUAL.md) tem o passo a passo com imagens.
+
+| Serviço | Como ligar |
+| --- | --- |
+| Spotify | Crie um app grátis no [painel do Spotify](https://developer.spotify.com/dashboard) com o endereço de retorno `http://127.0.0.1:8888/` e marque _Web API_. Cole o Client ID no GlowBar e clique em _Conectar_. O login acontece na página do próprio Spotify; o GlowBar guarda só o token, criptografado para o seu usuário do Windows. Ver a lista funciona em qualquer conta, trocar de música pela lista precisa do Premium |
+| YouTube Music e SoundCloud | Clique em _Instalar_. A pasta da extensão abre: em `edge://extensions`, `chrome://extensions` ou `brave://extensions`, ligue o modo de desenvolvedor, clique em _Carregar sem compactação_ e escolha essa pasta. A extensão lê a fila da aba que está tocando e só conversa com o GlowBar, dentro do seu PC |
 
 ### Estilos
 
@@ -64,15 +77,30 @@ Os avisos, o player e o widget mudam de visual juntos. A tela de configurações
 | Windows 7 | Moldura de vidro, painel branco e botões em relevo |
 | Windows 8 | Cor sólida de destaque, cantos retos, letras finas |
 | Windows XP | Azul do Luna, botões prateados e progresso verde em blocos |
+| Clássico 98 | Cinza com bordas em relevo, azul-marinho nos destaques |
+| Vidro escuro | Preto brilhante, ciano nos destaques e botões redondos |
+| Material | Lilás claro, tudo arredondado |
+| Terminal | Fósforo verde sobre preto, letra monoespaçada |
+| Vinil | Creme, madeira e vermelho-tijolo, título com serifa |
 
 Com o **efeito acrílico** ligado, o fundo fica translúcido em todos os estilos e, no player, pega as cores da capa da música.
 
 ## Dicas do dia a dia
 
-- **Repetir e aleatório não fazem nada:** alguns apps não deixam o Windows mudar essas opções (o YouTube no navegador é um deles).
-  O player avisa quando isso acontece. No Spotify eles funcionam.
+- **Repetir e aleatório não fazem nada:** alguns apps não deixam o Windows mudar essas opções (navegadores, por exemplo).
+  O player avisa quando isso acontece. No Spotify eles funcionam; no YouTube Music e no SoundCloud, funcionam com a extensão.
+  No YouTube Music o aleatório embaralha a fila uma vez, como o botão do próprio site.
+- **Extensão desatualizada:** o GlowBar atualiza a pasta da extensão sozinho quando abre, e as versões 1.1 em diante
+  se recarregam sozinhas. Vindo da 1.0, clique uma vez em _Recarregar_ na extensão do GlowBar, na página de extensões
+  do navegador. A tela de configurações mostra a luz amarela enquanto a extensão estiver velha.
+- **A lista do Spotify não aparece:** o player mostra a resposta do Spotify no lugar da lista. Se falar de Premium, é uma
+  regra do Spotify para apps de desenvolvedor; se falar de usuário, adicione o seu e-mail em _User Management_ no painel.
 - **Quero o aviso de volume do Windows de volta:** desligue _Aviso de volume_ em Configurações > Player de mídia.
 - **Esconder o ícone da área de notificação:** pode. Para abrir as configurações depois, abra o GlowBar de novo pelo Menu Iniciar.
+- **O Spotify dá erro 403 ao conectar:** em apps novos do painel, adicione a sua conta em _User Management_.
+  As playlists feitas pelo Spotify (Daily Mix, Descobertas da Semana) não abrem pela API; nelas o player mostra a fila.
+- **A lista do YouTube Music ou do SoundCloud sumiu:** recarregue a aba depois de instalar ou atualizar a extensão.
+  Se o site mudar o layout, a extensão pode parar de ler a fila até uma atualização.
 - **Widget em cima de outro app da barra:** troque o lado em _Lado na barra_ (perto do Iniciar ou perto do relógio).
 
 > [!IMPORTANT]
@@ -112,23 +140,28 @@ Gera o `dist\GlowBar.exe` com o ícone embutido. Abrir ele de dentro da `dist` i
 
 ```powershell
 Compress-Archive dist\GlowBar.exe GlowBar.zip -Force
-gh release create v2.1.0 GlowBar.zip --title "GlowBar 2.1.0" --notes "o que mudou"
+gh release create v2.2.0 GlowBar.zip --title "GlowBar 2.2.0" --notes "o que mudou"
 ```
 
 Troque a versão no `<Version>` do `GlowBar.csproj` antes de compilar. O zip leva só o `.exe`, assim o navegador
-não bloqueia o download como faz com executáveis soltos.
+não bloqueia o download como faz com executáveis soltos. A tag (`v2.2.0`) precisa bater com o `<Version>`: é ela que o
+atualizador compara, e ele só aceita um zip com um `GlowBar.exe` dessa versão ou mais nova.
 
 ### Estrutura
 
 ```text
 Program.cs       # início, hook de teclado, configurações (registro), tema e o app na área de notificação
 Flyouts.cs       # janelas: base dos avisos, aviso de teclado, player, aviso de volume e widget da barra
-Skins.cs         # os 5 estilos (Fluent, Frutiger Aero, Windows 7, Windows 8, Windows XP)
+Skins.cs         # os 10 estilos (Fluent, Frutiger Aero, Windows 7, 8 e XP, Clássico 98, Vidro escuro, Material, Terminal, Vinil)
 Media.cs         # música tocando pelo controle de mídia do Windows (título, capa, progresso, comandos)
 Volume.cs        # volume principal pela API de áudio do Windows
 Settings.cs      # tela de configurações com menu lateral e prévias dos estilos
 Ui.cs            # controles no estilo do Windows 11 (interruptor, seletor, botões, diálogo)
 Installer.cs     # instalação por usuário, atalho e entrada em Aplicativos instalados
+Spotify.cs       # lista de músicas do Spotify pela Web API (login PKCE com o Client ID do usuário)
+Bridge.cs        # WebSocket em 127.0.0.1:38520 que conversa com a extensão do navegador
+Updater.cs       # atualização automática pela última release do GitHub (confere o SHA-256 e troca o exe)
+extension/       # extensão (Chrome/Edge) que lê a fila do YouTube Music e do SoundCloud; vai embutida no exe
 make-icon.ps1    # desenha o app.ico
 make-banner.ps1  # desenha o banner deste README
 ```
@@ -144,6 +177,9 @@ make-banner.ps1  # desenha o banner deste README
 - **Widget:** uma janela transparente por pixel (`UpdateLayeredWindow`) por cima da barra de tarefas, não dentro dela,
   para nunca travar o Explorer. Ela se reposiciona quando a barra muda ou o Explorer reinicia.
 - **Volume:** `IAudioEndpointVolume` do dispositivo de saída padrão, lido na hora de cada mudança.
+- **Lista de músicas:** o Spotify vem da Web API; o YouTube Music e o SoundCloud vêm da extensão, que lê a fila na página
+  e clica no item escolhido. O WebSocket local só aceita conexões vindas de extensões (`Origin` `chrome-extension://`),
+  então um site aberto no navegador não consegue falar com o GlowBar.
 - **Leve:** nada de polling. Parado, o app só espera eventos do Windows.
 
 </details>

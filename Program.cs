@@ -21,6 +21,11 @@ static class Program
     {
         bool uninstall = Array.IndexOf(args, "--uninstall") >= 0;
         var mutex = new Mutex(true, @"Local\GlowBar.Instance", out bool first);
+        if (!first && Array.IndexOf(args, "--updated") >= 0)
+        {
+            // aberto pela versão anterior logo depois de se atualizar: espera ela fechar
+            try { first = mutex.WaitOne(15000); } catch (AbandonedMutexException) { first = true; }
+        }
         using var showEvt = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\GlowBar.Show");
         using var removeEvt = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\GlowBar.Uninstall");
         if (!first)
@@ -52,6 +57,7 @@ static class Native
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] public static extern int SetWindowTheme(IntPtr hwnd, string app, string idList);
     [DllImport("user32.dll")] public static extern short GetKeyState(int vk);
     [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int pid);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
     [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
     [DllImport("kernel32.dll")] static extern bool SetProcessWorkingSetSize(IntPtr proc, IntPtr min, IntPtr max);
@@ -376,6 +382,8 @@ sealed class App : ApplicationContext
     readonly NotifyIcon tray;
     readonly LockOsd osd;
     public readonly Media Media;
+    public readonly Spotify Spotify = new();
+    public readonly Bridge Bridge;
     readonly MediaFlyout player;
     readonly TaskbarWidget widget;
     readonly VolumeFlyout volume;
@@ -400,9 +408,14 @@ sealed class App : ApplicationContext
         Media = new Media(a => ui.BeginInvoke(a));
         Media.Changed += () => { widget.Sync(true); player.Refresh(); };
         Media.Start();
+        Bridge = new Bridge(a => ui.BeginInvoke(a));
+        Bridge.Changed += () => { player.ListChanged(); widget.Sync(true); };
+        Bridge.Start();
         SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
-        tray = new NotifyIcon { Icon = AppIcon(SystemInformation.SmallIconSize.Width), ContextMenuStrip = BuildMenu() };
+        menu = BuildMenu();
+        tray = new NotifyIcon { Icon = AppIcon(SystemInformation.SmallIconSize.Width) };
         tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) ShowSettings(); };
+        tray.MouseUp += (s, e) => { if (e.Button == MouseButtons.Right) ShowMenu(); };
         tray.Visible = S.ShowTray;
 
         caps = Native.IsOn(0x14); num = Native.IsOn(0x90); scroll = Native.IsOn(0x91);
@@ -417,12 +430,43 @@ sealed class App : ApplicationContext
 
         if (S.FirstRun || welcome) { S.Save(); ShowSettings(); }
         else Native.Trim();
+
+        if (Updater.CleanUp() && S.ShowTray) tray.ShowBalloonTip(5000, "GlowBar atualizado", $"Agora na versão {Installer.Version}.", ToolTipIcon.None);
+        if (Installer.IsInstalledCopy)
+        {
+            // procura versão nova 1 min depois de abrir e a cada 6 h
+            updates = new Timer { Interval = 60_000 };
+            updates.Tick += async (s, e) => { updates.Interval = 6 * 3600_000; await Update(); };
+            updates.Start();
+        }
     }
 
     public static Icon AppIcon(int size = 0)
     {
         using var s = typeof(App).Assembly.GetManifestResourceStream("app.ico");
         return size == 0 ? new Icon(s) : new Icon(s, size, size);
+    }
+
+    readonly ContextMenuStrip menu;
+    Point menuAt;
+
+    /// <summary>
+    /// Abre o menu da bandeja com o canto de baixo no ponteiro, por cima da barra, como os menus do Windows.
+    /// O menu do próprio NotifyIcon calculava a posição antes de medir os itens e abria solto, mais para cima.
+    /// </summary>
+    void ShowMenu()
+    {
+        menuAt = Cursor.Position;
+        Native.SetForegroundWindow(ui.Handle); // sem isso o menu não fecha ao clicar fora
+        menu.Show(menuAt, ToolStripDropDownDirection.AboveLeft);
+    }
+
+    void PlaceMenu()
+    {
+        var sc = Screen.FromPoint(menuAt).Bounds;
+        int x = menuAt.X - menu.Width >= sc.Left ? menuAt.X - menu.Width : menuAt.X;
+        int y = menuAt.Y - menu.Height >= sc.Top ? menuAt.Y - menu.Height : menuAt.Y;
+        menu.Location = new Point(x, y);
     }
 
     ContextMenuStrip BuildMenu()
@@ -435,6 +479,7 @@ sealed class App : ApplicationContext
         m.Items.Add("Sair", null, (s, e) => Quit()).Tag = "";
         foreach (ToolStripItem i in m.Items) i.Padding = new Padding(D(4), D(6), D(20), D(6));
         m.HandleCreated += (s, e) => Native.Dwm(m.Handle, 33, 2); // cantos arredondados do Win11
+        m.Opened += (s, e) => PlaceMenu(); // já medido: encosta no ponteiro
         return m;
     }
 
@@ -459,6 +504,13 @@ sealed class App : ApplicationContext
     }
 
     public void ShowPlayer() => player.Display(null);
+
+    /// <summary>Botão da lista no widget: abre o player já com a lista (ou fecha a lista, se já estiver aberta).</summary>
+    public void ShowList(Rectangle from)
+    {
+        if (!player.Visible) TogglePlayer(from);
+        player.ToggleList();
+    }
 
     /// <summary>Roda do mouse sobre o widget ou o player: 2% por "clique" da roda.</summary>
     public void WheelVolume(int delta)
@@ -491,6 +543,26 @@ sealed class App : ApplicationContext
         }
         if (form.WindowState == FormWindowState.Minimized) form.WindowState = FormWindowState.Normal;
         form.Activate();
+    }
+
+    Timer updates;
+    bool updating;
+
+    async System.Threading.Tasks.Task Update()
+    {
+        if (updating) return;
+        updating = true;
+        try
+        {
+            if (await System.Threading.Tasks.Task.Run(Updater.Download) == null) return;
+            // espera um momento sem música aparecendo na tela e sem as configurações abertas
+            while (player.Visible || form != null) await System.Threading.Tasks.Task.Delay(30_000);
+            if (!Updater.Swap()) return;
+            Process.Start(Installer.Exe, "--updated");
+            Quit();
+        }
+        catch { } // sem internet, GitHub fora do ar ou limite da API: tenta de novo na próxima vez
+        finally { updating = false; }
     }
 
     public void Preview() => osd.Display(0, Native.IsOn(0x14));
@@ -527,6 +599,7 @@ sealed class App : ApplicationContext
         wait.Unregister(null);
         removeWait.Unregister(null);
         hook.Dispose();
+        updates?.Stop();
         tray.Visible = false;
         tray.Dispose();
         form?.Close();

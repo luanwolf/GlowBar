@@ -12,7 +12,8 @@ namespace GlowBar;
 /// </summary>
 abstract class Skin
 {
-    public static readonly Skin[] All = { new FluentSkin(), new AeroSkin(), new SevenSkin(), new EightSkin(), new XpSkin() };
+    public static readonly Skin[] All = { new FluentSkin(), new AeroSkin(), new SevenSkin(), new EightSkin(), new XpSkin(),
+        new ClassicSkin(), new DarkGlassSkin(), new MaterialSkin(), new TerminalSkin(), new VinylSkin() };
     public static Skin Current => All[App.I.S.Skin];
     public static readonly bool AcrylicOk = Environment.OSVersion.Version.Build >= 22621; // backdrop do sistema: Win11 22H2+
 
@@ -62,6 +63,60 @@ abstract class Skin
             if (b.Width > 0) r.Offset(r.X + r.Width / 2 - (b.X + b.Width / 2), r.Y + r.Height / 2 - (b.Y + b.Height / 2));
         }
         Text(g, glyph, f, c, r, StringAlignment.Center, StringAlignment.Center);
+    }
+
+    /// <summary>
+    /// Texto que não cabe corre devagar para a esquerda e volta pelo outro lado, como um letreiro, com as pontas
+    /// sumindo suave. O que cabe fica parado. <paramref name="t"/>: segundos desde que este texto apareceu.
+    /// Devolve true enquanto o texto corre (quem chama redesenha a cada quadro).
+    /// </summary>
+    public bool Marquee(Graphics g, string s, Font f, Color c, RectangleF r, double t, StringAlignment v = StringAlignment.Center)
+    {
+        s ??= "";
+        float w = g.MeasureString(s, f).Width;
+        if (w <= r.Width) { Text(g, s, f, c, r, StringAlignment.Near, v); return false; }
+        const double Pause = 2.5; // parado no começo, para dar tempo de ler
+        float gap = D(36), loop = w + gap, speed = D(28);
+        double phase = t % (Pause + loop / speed);
+        float off = phase < Pause ? 0 : (float)((phase - Pause) * speed);
+        int bw = (int)Math.Ceiling(r.Width), bh = (int)Math.Ceiling(r.Height);
+        using var bmp = new Bitmap(bw, bh, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+        using (var bg = Graphics.FromImage(bmp))
+        {
+            bg.TextRenderingHint = g.TextRenderingHint;
+            bg.SmoothingMode = g.SmoothingMode;
+            Text(bg, s, f, c, new RectangleF(-off, 0, w + D(8), r.Height), StringAlignment.Near, v);
+            Text(bg, s, f, c, new RectangleF(-off + loop, 0, w + D(8), r.Height), StringAlignment.Near, v);
+        }
+        FadeEdges(bmp, off > 0 ? D(14) : 0, D(14));
+        g.DrawImage(bmp, new RectangleF(r.X, r.Y, bw, bh));
+        return true;
+    }
+
+    /// <summary>Apaga as pontas aos poucos (bitmap pré-multiplicado: multiplicar os 4 canais basta).</summary>
+    static void FadeEdges(Bitmap b, float left, float right)
+    {
+        var data = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), System.Drawing.Imaging.ImageLockMode.ReadWrite, b.PixelFormat);
+        var px = new byte[data.Stride * b.Height];
+        System.Runtime.InteropServices.Marshal.Copy(data.Scan0, px, 0, px.Length);
+        for (int x = 0; x < b.Width; x++)
+        {
+            float k = Math.Min(left > 0 ? x / left : 1, right > 0 ? (b.Width - 1 - x) / right : 1);
+            if (k >= 1) continue;
+            k = Math.Max(0, k);
+            for (int y = 0; y < b.Height; y++)
+                for (int i = y * data.Stride + x * 4, n = i + 4; i < n; i++) px[i] = (byte)(px[i] * k);
+        }
+        System.Runtime.InteropServices.Marshal.Copy(px, 0, data.Scan0, px.Length);
+        b.UnlockBits(data);
+    }
+
+    /// <summary>Destaque de uma linha da lista (passando o mouse ou tocando agora): véu da cor do texto, legível em todo estilo.</summary>
+    public void Row(Graphics g, RectangleF r, bool hover, bool current)
+    {
+        int a = (current ? 34 : 0) + (hover ? 22 : 0);
+        if (a == 0) return;
+        Draw.Fill(g, A(a, Fg), r, Radius > 0 ? D(4) : 0);
     }
 
     public virtual float ArtRadius => D(6);
@@ -178,11 +233,14 @@ sealed class AeroSkin : Skin
     public override void Background(Graphics g, RectangleF r, bool opaque)
     {
         Gradient(g, r, 0, A(opaque ? 255 : 170, Sky), A(opaque ? 255 : 195, Sea));
-        // faixa de luz e bolhas, a marca do estilo
-        Gradient(g, new RectangleF(r.X, r.Y, r.Width, r.Height * 0.45f), 0, A(120, Color.White), A(15, Color.White));
-        Bubble(g, r.Right - r.Height * 0.55f, r.Bottom - r.Height * 0.35f, r.Height * 0.42f);
-        Bubble(g, r.Right - r.Height * 0.95f, r.Bottom - r.Height * 0.18f, r.Height * 0.2f);
-        Bubble(g, r.Right - r.Height * 0.2f, r.Y + r.Height * 0.25f, r.Height * 0.16f);
+        // faixa de luz e bolhas, a marca do estilo. Ficam no alto, no tamanho de um aviso: com a lista aberta,
+        // a janela cresce e bolhas proporcionais à altura cobririam as músicas
+        float h = Math.Min(r.Height, r.Width * 0.36f);
+        float bottom = r.Y + h;
+        Gradient(g, new RectangleF(r.X, r.Y, r.Width, h * 0.45f), 0, A(120, Color.White), A(15, Color.White));
+        Bubble(g, r.Right - h * 0.55f, bottom - h * 0.35f, h * 0.42f);
+        Bubble(g, r.Right - h * 0.95f, bottom - h * 0.18f, h * 0.2f);
+        Bubble(g, r.Right - h * 0.2f, r.Y + h * 0.25f, h * 0.16f);
     }
 
     static void Bubble(Graphics g, float cx, float cy, float d)
@@ -533,4 +591,338 @@ sealed class XpSkin : Skin
         Gloss(g, r, D(3), 70, 5);
         Draw.Stroke(g, A(200, H(0x0E3AA0)), r, D(3));
     }
+}
+
+/// <summary>Clássico 98: cinza com bordas em relevo de 1 px, azul-marinho nos destaques.</summary>
+sealed class ClassicSkin : Skin
+{
+    static readonly Color Face = H(0xC0C0C0), Shade = H(0x808080), Darkest = H(0x404040), Navy = H(0x000080);
+    public override string Name => "Clássico 98";
+    public override int Corner => 1;
+    public override float Radius => 0;
+    public override bool Border => false;
+    public override bool DarkFrame => false;
+    public override Color Fg => Color.Black;
+    public override Color Sub => Darkest;
+    public override Color Hi => Navy;
+    public override Color ButtonFg => Color.Black;
+    public override Color TileFg(bool on) => on ? Color.White : Color.Black;
+    public override Color WidgetFg => Color.Black;
+    public override Color WidgetSub => Darkest;
+    public override Font Title(float pt) => F("Tahoma", pt, FontStyle.Bold);
+    public override Font Big(float pt) => F("Tahoma", pt, FontStyle.Bold);
+    public override Font Body(float pt) => F("Tahoma", pt - 0.5f);
+    public override float ArtRadius => 0;
+
+    /// <summary>Relevo de duas linhas: claro em cima e à esquerda, escuro embaixo e à direita (invertido quando afundado).</summary>
+    static void Bevel(Graphics g, RectangleF r, bool sunken, Color? fill)
+    {
+        if (fill is Color c) using (var b = new SolidBrush(c)) g.FillRectangle(b, r);
+        var old = g.SmoothingMode;
+        g.SmoothingMode = SmoothingMode.None; // linhas de 1 px nítidas
+        float w = Math.Max(1, (int)D(1));
+        Edge(g, sunken ? Shade : Color.White, sunken ? Color.White : Darkest, r, w);
+        Edge(g, sunken ? Darkest : Face, sunken ? Face : Shade, RectangleF.Inflate(r, -w, -w), w);
+        g.SmoothingMode = old;
+    }
+
+    static void Edge(Graphics g, Color tl, Color br, RectangleF r, float w)
+    {
+        using var a = new SolidBrush(tl);
+        using var b = new SolidBrush(br);
+        g.FillRectangle(a, r.X, r.Y, r.Width, w);
+        g.FillRectangle(a, r.X, r.Y, w, r.Height);
+        g.FillRectangle(b, r.X, r.Bottom - w, r.Width, w);
+        g.FillRectangle(b, r.Right - w, r.Y, w, r.Height);
+    }
+
+    public override void Background(Graphics g, RectangleF r, bool opaque) => Bevel(g, r, false, Face);
+
+    public override void Tile(Graphics g, RectangleF r, bool on)
+    {
+        if (on) { using var b = new SolidBrush(Navy); g.FillRectangle(b, r); }
+        else Bevel(g, r, false, Face);
+    }
+
+    public override void Switch(Graphics g, RectangleF r, float knob)
+    {
+        Bevel(g, r, true, Color.White);
+        float w = D(12), tx = r.X + D(2) + (r.Width - D(4) - w) * knob;
+        if (knob > 0) using (var b = new SolidBrush(Navy)) g.FillRectangle(b, r.X + D(2), r.Y + D(2), tx - r.X - D(2), r.Height - D(4));
+        Bevel(g, new RectangleF(tx, r.Y + D(1), w, r.Height - D(2)), false, Face);
+    }
+
+    public override void Button(Graphics g, RectangleF r, bool hover, bool down) =>
+        Bevel(g, RectangleF.Inflate(r, -D(2), -D(1)), down, hover && !down ? H(0xD4D4D4) : Face);
+
+    public override void Bar(Graphics g, RectangleF r, float frac)
+    {
+        var t = RectangleF.Inflate(r, 0, D(3));
+        Bevel(g, t, true, Color.White);
+        float bw = D(6), gap = D(2), x = t.X + D(3), end = t.X + D(3) + (t.Width - D(6)) * frac;
+        using var b = new SolidBrush(Navy);
+        for (; x < end; x += bw + gap) g.FillRectangle(b, x, t.Y + D(3), Math.Min(bw, end - x), t.Height - D(6));
+    }
+
+    public override void WidgetBack(Graphics g, RectangleF r, bool hover) => Bevel(g, r, hover, Face);
+
+    protected override void ArtFrame(Graphics g, RectangleF r) => Bevel(g, r, true, null);
+}
+
+/// <summary>Vidro escuro: preto brilhante de aparelho de som, ciano nos destaques e botões redondos.</summary>
+sealed class DarkGlassSkin : Skin
+{
+    static readonly Color Ink = H(0x0D0F12), Coal = H(0x1B1F25), Steel = H(0x2A3038), Cyan = H(0x4FC3F7), Deep = H(0x1E5F8A);
+    public override string Name => "Vidro escuro";
+    public override float Radius => D(8);
+    public override bool DarkFrame => true;
+    public override Color Fg => H(0xE8EEF5);
+    public override Color Sub => H(0x8B96A3);
+    public override Color Hi => Cyan;
+    public override Color ButtonFg => H(0xE8EEF5);
+    public override Color TileFg(bool on) => on ? Color.White : H(0x8B96A3);
+    public override Color WidgetFg => Color.White;
+    public override Color WidgetSub => H(0xA8B3BF);
+
+    public override void Background(Graphics g, RectangleF r, bool opaque)
+    {
+        Gradient(g, r, 0, A(opaque ? 255 : 220, Coal), A(opaque ? 255 : 235, Ink));
+        Gloss(g, new RectangleF(r.X, r.Y, r.Width, Math.Min(r.Height, D(128))), 0, 26, 0);
+        Draw.Stroke(g, A(140, H(0x3A4048)), RectangleF.Inflate(r, -0.5f, -0.5f), D(8));
+    }
+
+    public override void Tile(Graphics g, RectangleF r, bool on)
+    {
+        float rad = D(8);
+        if (on) Gradient(g, r, rad, Cyan, Deep);
+        else Gradient(g, r, rad, Steel, Coal);
+        Gloss(g, r, rad, on ? 110 : 40, 0);
+        Draw.Stroke(g, on ? A(200, Cyan) : A(160, H(0x3A4048)), r, rad);
+    }
+
+    public override void Switch(Graphics g, RectangleF r, float knob)
+    {
+        float h = r.Height;
+        Gradient(g, r, h / 2, Lerp(Ink, Deep, knob), Lerp(Coal, H(0x164A6C), knob));
+        Draw.Stroke(g, Lerp(H(0x3A4048), Cyan, knob), r, h / 2);
+        float d = h - D(4), cx = r.X + h / 2 + (r.Width - h) * knob, cy = r.Y + h / 2;
+        var orb = new RectangleF(cx - d / 2, cy - d / 2, d, d);
+        Gradient(g, orb, d / 2, H(0xF2F6FA), H(0xA9B4C0));
+    }
+
+    public override void Button(Graphics g, RectangleF r, bool hover, bool down)
+    {
+        if (!hover && !down) return;
+        var c = RectangleF.Inflate(r, -D(2), -D(2));
+        float d = Math.Min(c.Width, c.Height);
+        c = new RectangleF(c.X + (c.Width - d) / 2, c.Y + (c.Height - d) / 2, d, d);
+        Gradient(g, c, d / 2, down ? Coal : H(0x353C46), down ? Ink : Coal);
+        Gloss(g, c, d / 2, down ? 10 : 50, 0);
+        Draw.Stroke(g, A(down ? 120 : 200, Cyan), c, d / 2);
+    }
+
+    public override void Bar(Graphics g, RectangleF r, float frac)
+    {
+        Draw.Fill(g, Steel, r, r.Height / 2);
+        if (frac > 0) Gradient(g, new RectangleF(r.X, r.Y, Math.Max(r.Height, r.Width * frac), r.Height), r.Height / 2, H(0x8FDcFb), Cyan);
+    }
+
+    public override void WidgetBack(Graphics g, RectangleF r, bool hover)
+    {
+        Gradient(g, r, D(4), hover ? H(0x353C46) : Steel, hover ? Coal : Ink);
+        Gloss(g, r, D(4), 40, 0);
+        Draw.Stroke(g, A(hover ? 200 : 110, hover ? Cyan : H(0x4A525C)), r, D(4));
+    }
+}
+
+/// <summary>Material: superfície lilás clara, tudo arredondado, roxo nos destaques.</summary>
+sealed class MaterialSkin : Skin
+{
+    static readonly Color Surf = H(0xF3EDF7), Prim = H(0x6750A4), Cont = H(0xE8DEF8), OnSurf = H(0x1D1B20), Var = H(0x625B71);
+    public override string Name => "Material";
+    public override float Radius => D(8);
+    public override bool Border => false;
+    public override bool DarkFrame => false;
+    public override Color Fg => OnSurf;
+    public override Color Sub => Var;
+    public override Color Hi => Prim;
+    public override Color ButtonFg => OnSurf;
+    public override Color TileFg(bool on) => on ? Color.White : Prim;
+    public override Color WidgetFg => OnSurf;
+    public override Color WidgetSub => Var;
+    public override float ArtRadius => D(12);
+
+    public override void Background(Graphics g, RectangleF r, bool opaque)
+    {
+        using var b = new SolidBrush(A(opaque ? 255 : 240, Surf));
+        g.FillRectangle(b, r);
+    }
+
+    public override void Tile(Graphics g, RectangleF r, bool on) => Draw.Fill(g, on ? Prim : Cont, r, r.Height / 3);
+
+    public override void Switch(Graphics g, RectangleF r, float knob)
+    {
+        float h = r.Height;
+        Draw.Fill(g, Lerp(Cont, Prim, knob), r, h / 2);
+        if (knob < 1) Draw.Stroke(g, A((int)(255 * (1 - knob)), H(0x79747E)), r, h / 2, D(1.5f));
+        float d = D(8) + D(8) * knob, cx = r.X + h / 2 + (r.Width - h) * knob, cy = r.Y + h / 2;
+        using var b = new SolidBrush(Lerp(H(0x79747E), Color.White, knob));
+        g.FillEllipse(b, cx - d / 2, cy - d / 2, d, d);
+    }
+
+    public override void Button(Graphics g, RectangleF r, bool hover, bool down)
+    {
+        if (hover || down) Draw.Fill(g, A(down ? 46 : 26, Prim), r, Math.Min(r.Width, r.Height) / 2);
+    }
+
+    public override void Bar(Graphics g, RectangleF r, float frac)
+    {
+        var t = RectangleF.Inflate(r, 0, D(0.5f));
+        Draw.Fill(g, Cont, t, t.Height / 2);
+        if (frac > 0) Draw.Fill(g, Prim, new RectangleF(t.X, t.Y, Math.Max(t.Height, t.Width * frac), t.Height), t.Height / 2);
+    }
+
+    public override void WidgetBack(Graphics g, RectangleF r, bool hover) => Draw.Fill(g, hover ? Cont : Surf, r, r.Height / 2);
+
+    protected override void ArtFrame(Graphics g, RectangleF r) { }
+}
+
+/// <summary>Terminal: fósforo verde sobre preto, letra monoespaçada e linhas de varredura.</summary>
+sealed class TerminalSkin : Skin
+{
+    static readonly Color Phos = H(0x33FF66), Dim = H(0x1FA83F), Black = H(0x050A05), Line = H(0x1F5F1F);
+    public override string Name => "Terminal";
+    public override int Corner => 1;
+    public override float Radius => 0;
+    public override bool Border => false;
+    public override bool DarkFrame => true;
+    public override Color Fg => Phos;
+    public override Color Sub => Dim;
+    public override Color Hi => Phos;
+    public override Color ButtonFg => Phos;
+    public override Color TileFg(bool on) => on ? Black : Phos;
+    public override Color WidgetFg => Phos;
+    public override Color WidgetSub => Dim;
+    public override Font Title(float pt) => F("Consolas", pt, FontStyle.Bold);
+    public override Font Big(float pt) => F("Consolas", pt, FontStyle.Bold);
+    public override Font Body(float pt) => F("Consolas", pt);
+    public override float ArtRadius => 0;
+
+    public override void Background(Graphics g, RectangleF r, bool opaque)
+    {
+        using (var b = new SolidBrush(A(opaque ? 255 : 240, Black))) g.FillRectangle(b, r);
+        using (var scan = new SolidBrush(A(12, Phos)))
+            for (float y = r.Y; y < r.Bottom; y += D(3)) g.FillRectangle(scan, r.X, y, r.Width, Math.Max(1, (int)D(1)));
+        using var p = new Pen(Line, Math.Max(1, (int)D(1)));
+        g.DrawRectangle(p, r.X, r.Y, r.Width - 1, r.Height - 1);
+    }
+
+    static void Box(Graphics g, RectangleF r, Color c)
+    {
+        using var p = new Pen(c, Math.Max(1, (int)D(1)));
+        g.DrawRectangle(p, r.X + 0.5f, r.Y + 0.5f, r.Width - 1, r.Height - 1);
+    }
+
+    public override void Tile(Graphics g, RectangleF r, bool on)
+    {
+        if (on) { using var b = new SolidBrush(Phos); g.FillRectangle(b, r); }
+        else Box(g, r, Phos);
+    }
+
+    static void Blocks(Graphics g, RectangleF r, float frac, Color c)
+    {
+        float bw = D(5), gap = D(2), x = r.X + D(2), end = r.X + D(2) + (r.Width - D(4)) * frac;
+        using var b = new SolidBrush(c);
+        for (; x < end; x += bw + gap) g.FillRectangle(b, x, r.Y + D(2), Math.Min(bw, end - x), r.Height - D(4));
+    }
+
+    public override void Switch(Graphics g, RectangleF r, float knob)
+    {
+        Box(g, r, Phos);
+        float w = D(10), tx = r.X + D(2) + (r.Width - D(4) - w) * knob;
+        if (knob > 0) Blocks(g, new RectangleF(r.X, r.Y, tx - r.X, r.Height), 1, Dim);
+        using var b = new SolidBrush(Phos);
+        g.FillRectangle(b, tx, r.Y + D(2), w, r.Height - D(4));
+    }
+
+    public override void Button(Graphics g, RectangleF r, bool hover, bool down)
+    {
+        if (!hover && !down) return;
+        var c = RectangleF.Inflate(r, -D(2), -D(2));
+        if (down) { using var b = new SolidBrush(A(60, Phos)); g.FillRectangle(b, c); }
+        Box(g, c, Phos);
+    }
+
+    public override void Bar(Graphics g, RectangleF r, float frac)
+    {
+        var t = RectangleF.Inflate(r, 0, D(3));
+        Box(g, t, Dim);
+        Blocks(g, t, frac, Phos);
+    }
+
+    public override void WidgetBack(Graphics g, RectangleF r, bool hover)
+    {
+        using (var b = new SolidBrush(Black)) g.FillRectangle(b, r);
+        Box(g, r, hover ? Phos : Line);
+    }
+
+    protected override void ArtFrame(Graphics g, RectangleF r) => Box(g, r, Dim);
+}
+
+/// <summary>Vinil: papel creme, madeira e vermelho-tijolo, letra com serifa, como uma vitrola antiga.</summary>
+sealed class VinylSkin : Skin
+{
+    static readonly Color Cream = H(0xF2E6CF), Wood = H(0x7A4E2D), Brick = H(0xC8553D), Ink = H(0x3B2414), Sand = H(0xD9C4A0);
+    public override string Name => "Vinil";
+    public override int Corner => 3;
+    public override float Radius => D(4);
+    public override bool Border => false;
+    public override bool DarkFrame => false;
+    public override Color Fg => Ink;
+    public override Color Sub => Wood;
+    public override Color Hi => Brick;
+    public override Color ButtonFg => Cream;
+    public override Color TileFg(bool on) => Cream;
+    public override Color WidgetFg => Cream;
+    public override Color WidgetSub => Sand;
+    public override Font Title(float pt) => F("Georgia", pt, FontStyle.Bold);
+    public override Font Big(float pt) => F("Georgia", pt);
+    public override Font Body(float pt) => F("Segoe UI", pt); // os números da Georgia descem da linha e o 0:04 parecia 0104
+    public override float ArtRadius => D(2);
+
+    public override void Background(Graphics g, RectangleF r, bool opaque)
+    {
+        using (var b = new SolidBrush(A(opaque ? 255 : 245, Cream))) g.FillRectangle(b, r);
+        Draw.Stroke(g, Wood, RectangleF.Inflate(r, -D(1), -D(1)), D(4), D(2));
+    }
+
+    public override void Tile(Graphics g, RectangleF r, bool on) => Draw.Fill(g, on ? Brick : Wood, r, D(4));
+
+    public override void Switch(Graphics g, RectangleF r, float knob)
+    {
+        float h = r.Height;
+        Draw.Fill(g, Lerp(Sand, Brick, knob), r, h / 2);
+        // o polegar é um disquinho: preto com o selo no meio
+        float d = h - D(2), cx = r.X + h / 2 + (r.Width - h) * knob, cy = r.Y + h / 2;
+        using (var b = new SolidBrush(H(0x1A1A1A))) g.FillEllipse(b, cx - d / 2, cy - d / 2, d, d);
+        using (var l = new SolidBrush(Cream)) g.FillEllipse(l, cx - d / 6, cy - d / 6, d / 3, d / 3);
+    }
+
+    public override void Button(Graphics g, RectangleF r, bool hover, bool down) =>
+        Draw.Fill(g, down ? Ink : hover ? Brick : Wood, RectangleF.Inflate(r, -D(2), -D(1)), D(4));
+
+    public override void Bar(Graphics g, RectangleF r, float frac)
+    {
+        var t = RectangleF.Inflate(r, 0, D(1));
+        Draw.Fill(g, Sand, t, D(2));
+        if (frac > 0) Draw.Fill(g, Brick, new RectangleF(t.X, t.Y, Math.Max(D(2), t.Width * frac), t.Height), D(2));
+    }
+
+    public override void WidgetBack(Graphics g, RectangleF r, bool hover)
+    {
+        Draw.Fill(g, hover ? H(0x8C5D38) : Wood, r, D(4));
+        Draw.Stroke(g, H(0x4A2E18), r, D(4));
+    }
+
+    protected override void ArtFrame(Graphics g, RectangleF r) => Draw.Stroke(g, Wood, r, D(2), D(2));
 }
