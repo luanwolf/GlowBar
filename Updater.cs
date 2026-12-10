@@ -40,7 +40,7 @@ static class Updater
         var mine = Assembly.GetExecutingAssembly().GetName().Version;
         if (latest == null || latest <= mine) return null;
 
-        var asset = (rel.TryGetValue("assets", out var a) ? a as object[] : null)?.OfType<Dictionary<string, object>>()
+        var asset = (rel.TryGetValue("assets", out var a) ? a as System.Collections.IEnumerable : null)?.OfType<Dictionary<string, object>>() // o JavaScriptSerializer devolve listas como ArrayList
             .FirstOrDefault(x => (x["name"] as string ?? "").EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
         string url = asset?["browser_download_url"] as string;
         if (url == null || !url.StartsWith(Downloads, StringComparison.Ordinal)) return null; // só baixa de release deste repositório
