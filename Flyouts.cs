@@ -325,7 +325,8 @@ sealed class MediaFlyout : Flyout
 
     protected override bool ClickThrough => false;
     protected override double Hold => Math.Max(3000, App.I.S.Duration * 2);
-    protected override int IdleInterval => App.I.Media.Current?.Playing == true || note != null ? 500 : int.MaxValue;
+    protected override int IdleInterval => App.I.Media.Current is { Playing: true, Art: null } ? Skin.FrameMs // capa vazia animada
+        : App.I.Media.Current?.Playing == true || note != null ? 500 : int.MaxValue;
 
     public void Display(Point? at) => Open(at);
     protected override Image BackdropArt => App.I.Media.Current?.Art;
@@ -581,7 +582,7 @@ sealed class MediaFlyout : Flyout
     {
         float p = D(14), a = h - 2 * p;
         var art = new RectangleF(p, p, a, a);
-        s.Art(g, t?.Art, art);
+        s.Art(g, t?.Art, art, t?.Playing == true);
 
         float tx = art.Right + D(14), tw = w - tx - p - (list ? D(30) : 0);
         bool moving = false;
@@ -758,7 +759,7 @@ sealed class TaskbarWidget : Form
         {
             s.WidgetBack(g, new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), hover);
             float a = Height - D(8);
-            s.Art(g, t.Art, new RectangleF(D(4), D(4), a, a));
+            s.Art(g, t.Art, new RectangleF(D(4), D(4), a, a), t.Playing);
             bool list = HasList;
             float tx = D(4) + a + D(8), tw = (list ? ListBtn.X : Btn.X) - tx - D(4);
             // no Fluent, o mesmo texto da barra do Windows: peso normal e espaçamento natural das letras (sem grid fit)
@@ -767,7 +768,9 @@ sealed class TaskbarWidget : Form
             double mt = marquee.Elapsed.TotalSeconds;
             bool moving = s.Marquee(g, t.Title, fluent ? s.Body(9f) : s.Title(9f), s.WidgetFg, new RectangleF(tx, D(3), tw, Height / 2f - D(2)), mt, StringAlignment.Far);
             moving |= s.Marquee(g, t.Artist ?? "", s.Body(8.5f), s.WidgetSub, new RectangleF(tx, Height / 2f, tw, Height / 2f - D(3)), mt, StringAlignment.Near);
-            tick.Enabled = moving;
+            bool spin = t.Art == null && t.Playing;
+            tick.Interval = moving ? 33 : Skin.FrameMs;
+            tick.Enabled = moving || spin;
             if (hoverBtn == 0) s.Button(g, Btn, true, false);
             s.Glyph(g, t.Playing ? "" : "", 11f, hoverBtn == 0 && s is (XpSkin or SevenSkin) ? s.ButtonFg : s.WidgetFg, Btn); // botões claros pedem ícone escuro
             if (list)

@@ -140,11 +140,11 @@ Gera o `dist\GlowBar.exe` com o ícone embutido. Abrir ele de dentro da `dist` i
 
 ```powershell
 Compress-Archive dist\GlowBar.exe GlowBar.zip -Force
-gh release create v2.2.1 GlowBar.zip --title "GlowBar 2.2.1" --notes "o que mudou"
+gh release create v2.2.2 GlowBar.zip --title "GlowBar 2.2.2" --notes "o que mudou"
 ```
 
 Troque a versão no `<Version>` do `GlowBar.csproj` antes de compilar. O zip leva só o `.exe`, assim o navegador
-não bloqueia o download como faz com executáveis soltos. A tag (`v2.2.1`) precisa bater com o `<Version>`: é ela que o
+não bloqueia o download como faz com executáveis soltos. A tag (`v2.2.2`) precisa bater com o `<Version>`: é ela que o
 atualizador compara, e ele só aceita um zip com um `GlowBar.exe` dessa versão ou mais nova.
 
 ### Estrutura

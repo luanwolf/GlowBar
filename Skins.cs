@@ -121,12 +121,23 @@ abstract class Skin
 
     public virtual float ArtRadius => D(6);
 
-    public void Art(Graphics g, Image art, RectangleF r)
+    /// <summary>Quadro da animação da capa vazia: 8 por segundo, em passos secos, para custar quase nada. 0 = parado.</summary>
+    protected static int Frame;
+    public const int FrameMs = 125;
+
+    /// <param name="playing">anima o ícone da capa vazia (quem chama redesenha a cada <see cref="FrameMs"/>)</param>
+    public void Art(Graphics g, Image art, RectangleF r, bool playing = false)
     {
         if (art == null)
         {
+            Frame = playing ? (Environment.TickCount & int.MaxValue) / FrameMs : 0;
             Tile(g, r, false);
-            Glyph(g, "", r.Height * 0.28f / DpiScale, TileFg(false), r);
+            var st = g.Save();
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TranslateTransform(r.X, r.Y);
+            g.ScaleTransform(r.Width / 64f, r.Height / 64f);
+            NoArt(g, TileFg(false), Hi);
+            g.Restore(st);
             return;
         }
         using var clip = Draw.Round(r, ArtRadius);
@@ -141,6 +152,40 @@ abstract class Skin
     }
 
     protected virtual void ArtFrame(Graphics g, RectangleF r) => Draw.Stroke(g, Color.FromArgb(30, 128, 128, 128), r, ArtRadius);
+
+    /// <summary>Ícone no lugar da capa, desenhado num quadrado de 64 unidades. <paramref name="fg"/>: cor do ícone, <paramref name="hi"/>: destaque.</summary>
+    protected virtual void NoArt(Graphics g, Color fg, Color hi) => Note(g, fg, 1);
+
+    /// <summary>Duas colcheias ligadas, centradas no quadrado de 64; <paramref name="k"/> encolhe em volta do centro.</summary>
+    protected static void Note(Graphics g, Color c, float k)
+    {
+        var st = g.Save();
+        g.TranslateTransform(32 * (1 - k), 32 * (1 - k));
+        g.ScaleTransform(k, k);
+        // pula e balança no ritmo, em 4 passos
+        int step = (Frame / 2) & 3;
+        g.TranslateTransform(32, 44 - (step == 2 ? 3 : step == 0 ? 0 : 1.5f));
+        g.RotateTransform(step == 1 ? -6 : step == 3 ? 6 : 0);
+        g.TranslateTransform(-32, -44);
+        using (var b = new SolidBrush(c))
+        {
+            g.FillEllipse(b, 18, 38, 12, 9);
+            g.FillEllipse(b, 33, 34, 12, 9);
+            g.FillRectangle(b, 27, 19, 3, 24);
+            g.FillRectangle(b, 42, 15, 3, 24);
+            g.FillPolygon(b, new[] { new PointF(27, 19), new PointF(45, 15), new PointF(45, 21), new PointF(27, 25) });
+        }
+        g.Restore(st);
+    }
+
+    /// <summary>CD com reflexo, para os estilos Aero, 7 e XP.</summary>
+    protected static void Cd(Graphics g, Color fg, Color hi)
+    {
+        using (var b = new SolidBrush(A(90, hi))) g.FillEllipse(b, 14, 14, 36, 36);
+        using (var b = new SolidBrush(A(140, Color.White))) g.FillPie(b, 14, 14, 36, 36, -90 + Frame % 8 * 45, 70); // o reflexo gira: o disco parece rodar
+        using (var p = new Pen(A(170, fg), 1.5f)) { g.DrawEllipse(p, 14, 14, 36, 36); g.DrawEllipse(p, 27, 27, 10, 10); }
+        using (var b = new SolidBrush(A(170, fg))) g.FillEllipse(b, 30.5f, 30.5f, 3, 3);
+    }
 
     // utilidades para os estilos brilhantes
     protected static void Gradient(Graphics g, RectangleF r, float rad, Color top, Color bottom)
@@ -225,6 +270,7 @@ sealed class AeroSkin : Skin
     public override Color TileFg(bool on) => Color.White;
     public override Color WidgetFg => Color.White;
     public override Color WidgetSub => A(225, Color.White);
+    protected override void NoArt(Graphics g, Color fg, Color hi) => Cd(g, fg, H(0x5CCBF7));
     public override Font Title(float pt) => F("Segoe UI Semibold", pt);
     public override Font Big(float pt) => F("Segoe UI Semibold", pt);
     public override Font Body(float pt) => F("Segoe UI", pt);
@@ -330,6 +376,7 @@ sealed class SevenSkin : Skin
     public override Color TileFg(bool on) => on ? H(0x1C4C74) : H(0x444444);
     public override Color WidgetFg => Color.White;
     public override Color WidgetSub => A(215, Color.White);
+    protected override void NoArt(Graphics g, Color fg, Color hi) => Cd(g, fg, Blue);
     public override Font Title(float pt) => F("Segoe UI", pt, FontStyle.Bold);
     public override Font Big(float pt) => F("Segoe UI", pt);
     public override Font Body(float pt) => F("Segoe UI", pt);
@@ -433,6 +480,11 @@ sealed class EightSkin : Skin
     public override Color TileFg(bool on) => on ? AccentBase : Color.White;
     public override Color WidgetFg => Color.White;
     public override Color WidgetSub => A(205, Color.White);
+    protected override void NoArt(Graphics g, Color fg, Color hi)
+    {
+        using (var p = new Pen(fg, 2)) g.DrawRectangle(p, 16, 16, 32, 32);
+        Note(g, fg, 0.7f);
+    }
     public override Font Title(float pt) => F("Segoe UI", pt);
     public override Font Big(float pt) => F("Segoe UI Light", pt + 2);
     public override Font Body(float pt) => F("Segoe UI", pt);
@@ -501,6 +553,7 @@ sealed class XpSkin : Skin
     public override Color TileFg(bool on) => on ? Color.White : H(0x1B2F6B);
     public override Color WidgetFg => Color.White;
     public override Color WidgetSub => H(0xD6E4FF);
+    protected override void NoArt(Graphics g, Color fg, Color hi) => Cd(g, fg, H(0x3A6EA5));
     public override Font Title(float pt) => F("Trebuchet MS", pt, FontStyle.Bold);
     public override Font Big(float pt) => F("Trebuchet MS", pt, FontStyle.Bold);
     public override Font Body(float pt) => F("Tahoma", pt - 0.5f);
@@ -609,6 +662,14 @@ sealed class ClassicSkin : Skin
     public override Color TileFg(bool on) => on ? Color.White : Color.Black;
     public override Color WidgetFg => Color.Black;
     public override Color WidgetSub => Darkest;
+    protected override void NoArt(Graphics g, Color fg, Color hi)
+    {
+        // nota em pixels grandes, como os ícones de 16 cores
+        using var b = new SolidBrush(Navy);
+        g.TranslateTransform(0, (Frame / 2 & 1) * -4); // pula de bloco em bloco
+        g.FillRectangle(b, 20, 38, 12, 8); g.FillRectangle(b, 22, 36, 8, 12); g.FillRectangle(b, 28, 16, 4, 26);
+        g.FillRectangle(b, 32, 18, 6, 4); g.FillRectangle(b, 36, 22, 4, 10);
+    }
     public override Font Title(float pt) => F("Tahoma", pt, FontStyle.Bold);
     public override Font Big(float pt) => F("Tahoma", pt, FontStyle.Bold);
     public override Font Body(float pt) => F("Tahoma", pt - 0.5f);
@@ -683,6 +744,13 @@ sealed class DarkGlassSkin : Skin
     public override Color TileFg(bool on) => on ? Color.White : H(0x8B96A3);
     public override Color WidgetFg => Color.White;
     public override Color WidgetSub => H(0xA8B3BF);
+    protected override void NoArt(Graphics g, Color fg, Color hi)
+    {
+        using var p = new Pen(Cyan, 2.4f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round };
+        // a onda muda de altura a cada quadro, como um medidor de áudio
+        float k = new[] { 1f, 0.55f, 0.8f, 0.35f, 0.9f, 0.6f }[Frame % 6], j = new[] { 1f, 0.7f, 0.4f, 0.9f, 0.5f, 0.8f }[Frame % 6];
+        g.DrawLines(p, new[] { new PointF(14, 32), new PointF(20, 32), new PointF(24, 32 - 10 * k), new PointF(30, 32 + 12 * j), new PointF(35, 32 - 4 * j), new PointF(39, 32 + 4 * k), new PointF(42, 32), new PointF(50, 32) });
+    }
 
     public override void Background(Graphics g, RectangleF r, bool opaque)
     {
@@ -750,6 +818,11 @@ sealed class MaterialSkin : Skin
     public override Color TileFg(bool on) => on ? Color.White : Prim;
     public override Color WidgetFg => OnSurf;
     public override Color WidgetSub => Var;
+    protected override void NoArt(Graphics g, Color fg, Color hi)
+    {
+        using (var b = new SolidBrush(Prim)) g.FillEllipse(b, 14, 14, 36, 36);
+        Note(g, Color.White, 0.68f);
+    }
     public override float ArtRadius => D(12);
 
     public override void Background(Graphics g, RectangleF r, bool opaque)
@@ -803,6 +876,13 @@ sealed class TerminalSkin : Skin
     public override Color TileFg(bool on) => on ? Black : Phos;
     public override Color WidgetFg => Phos;
     public override Color WidgetSub => Dim;
+    protected override void NoArt(Graphics g, Color fg, Color hi)
+    {
+        using var f = new Font("Consolas", 16, GraphicsUnit.Pixel);
+        Draw.Text(g, "[ ♪ ]", f, Phos, new RectangleF(0, 20, 64, 22), StringAlignment.Center);
+        using var b = new SolidBrush(Phos);
+        if ((Frame / 4 & 1) == 0) g.FillRectangle(b, 20, 44, 9, 3); // cursor piscando
+    }
     public override Font Title(float pt) => F("Consolas", pt, FontStyle.Bold);
     public override Font Big(float pt) => F("Consolas", pt, FontStyle.Bold);
     public override Font Body(float pt) => F("Consolas", pt);
@@ -885,6 +965,16 @@ sealed class VinylSkin : Skin
     public override Color TileFg(bool on) => Cream;
     public override Color WidgetFg => Cream;
     public override Color WidgetSub => Sand;
+    protected override void NoArt(Graphics g, Color fg, Color hi)
+    {
+        using (var b = new SolidBrush(H(0x1D1712))) g.FillEllipse(b, 13, 13, 38, 38);
+        using (var p = new Pen(H(0x3A2E24))) { g.DrawEllipse(p, 17, 17, 30, 30); g.DrawEllipse(p, 20.5f, 20.5f, 23, 23); }
+        g.TranslateTransform(32, 32);
+        g.RotateTransform(Frame % 12 * 30); // o LP roda: o brilho e a marca do selo giram juntos
+        using (var p = new Pen(A(110, Cream), 1.6f)) g.DrawArc(p, -15, -15, 30, 30, -60, 40);
+        using (var b = new SolidBrush(Brick)) g.FillEllipse(b, -7, -7, 14, 14);
+        using (var b = new SolidBrush(Cream)) { g.FillEllipse(b, -1.5f, -1.5f, 3, 3); g.FillRectangle(b, -1, -6, 2, 3); }
+    }
     public override Font Title(float pt) => F("Georgia", pt, FontStyle.Bold);
     public override Font Big(float pt) => F("Georgia", pt);
     public override Font Body(float pt) => F("Segoe UI", pt); // os números da Georgia descem da linha e o 0:04 parecia 0104
