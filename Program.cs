@@ -548,20 +548,26 @@ sealed class App : ApplicationContext
     Timer updates;
     bool updating;
 
-    async System.Threading.Tasks.Task Update()
+    /// <summary>
+    /// Baixa e instala a versão nova, se houver. Devolve a versão instalada ou null (nada novo).
+    /// <paramref name="now"/>: pedido pelo botão das configurações, troca na hora, reabre as configurações e repassa erros.
+    /// </summary>
+    public async System.Threading.Tasks.Task<Version> Update(bool now = false)
     {
-        if (updating) return;
+        if (updating) return null; // shortcut: a busca automática já está rodando, o botão diz "já é a mais nova"; raro, ela termina em segundos
         updating = true;
         try
         {
-            if (await System.Threading.Tasks.Task.Run(Updater.Download) == null) return;
+            var v = await System.Threading.Tasks.Task.Run(Updater.Download);
+            if (v == null) return null;
             // espera um momento sem música aparecendo na tela e sem as configurações abertas
-            while (player.Visible || form != null) await System.Threading.Tasks.Task.Delay(30_000);
-            if (!Updater.Swap()) return;
-            Process.Start(Installer.Exe, "--updated");
+            if (!now) while (player.Visible || form != null) await System.Threading.Tasks.Task.Delay(30_000);
+            if (!Updater.Swap()) throw new System.IO.IOException("não deu para trocar o exe");
+            Process.Start(Installer.Exe, now ? "--updated --welcome" : "--updated");
             Quit();
+            return v;
         }
-        catch { } // sem internet, GitHub fora do ar ou limite da API: tenta de novo na próxima vez
+        catch when (!now) { return null; } // sem internet, GitHub fora do ar ou limite da API: tenta de novo na próxima vez
         finally { updating = false; }
     }
 

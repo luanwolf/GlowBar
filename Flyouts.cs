@@ -845,7 +845,9 @@ sealed class VolumeFlyout : Flyout
         float p = D(14), k = Height - 2 * p;
         var tile = new RectangleF(p, p, k, k);
         s.Tile(g, tile, !mute);
-        s.Glyph(g, mute ? "" : "", 15f, s.TileFg(!mute), tile);
+        // alto-falante com X no mudo ou no 0%, e de 1 a 3 ondas conforme o volume sobe
+        string icon = mute || level < 0.005f ? "\uE74F" : level <= 0.33f ? "\uE993" : level <= 0.66f ? "\uE994" : "\uE995";
+        s.Glyph(g, icon, 15f, s.TileFg(!mute), tile);
 
         float tx = tile.Right + D(14), tw = Width - tx - p - D(4);
         var row = new RectangleF(tx, p - D(2), tw, k / 2);

@@ -131,6 +131,7 @@ sealed class SettingsForm : Form
                 Section("Geral");
                 Row("", "Ícone na área de notificação", "Sem o ícone, abra o GlowBar de novo para ver esta tela", new Control[] { Toggle(S.ShowTray, App.I.SetTray) });
                 Row("", "Iniciar com o Windows", "O GlowBar abre quando você entra no Windows", new Control[] { Toggle(Settings.AutoStart, v => Settings.AutoStart = v) });
+                BuildUpdates();
                 Row("", "Encerrar ou remover", "Feche agora ou apague o app do PC", new Control[]
                 {
                     new RoundButton("Encerrar").Also(b => b.Click += (s, e) => App.I.Quit()),
@@ -138,6 +139,27 @@ sealed class SettingsForm : Form
                 });
                 break;
         }
+    }
+
+    /// <summary>Versão atual e um botão para procurar a nova agora, sem esperar as 6 h da busca automática.</summary>
+    void BuildUpdates()
+    {
+        bool installed = Installer.IsInstalledCopy;
+        string idle = installed ? $"Versão {Installer.Version}. Atualiza sozinho pelo GitHub" : $"Versão {Installer.Version}. Atualiza sozinho depois de instalado";
+        var check = new RoundButton("Procurar agora") { Width = D(124), Enabled = installed };
+        var desc = Row("", "Atualizações", idle, new Control[] { check });
+        check.Click += async (s, e) =>
+        {
+            check.Enabled = false;
+            desc.Text = "Procurando versão nova…";
+            try
+            {
+                var v = await App.I.Update(now: true); // achou: o app reinicia sozinho e reabre esta tela
+                desc.Text = v == null ? $"Versão {Installer.Version}. Já é a mais nova" : $"Instalando a versão {v.ToString(3)}…";
+            }
+            catch { desc.Text = "Não deu para falar com o GitHub. Tente mais tarde"; }
+            check.Enabled = true;
+        };
     }
 
     /// <summary>
