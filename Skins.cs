@@ -12,7 +12,7 @@ namespace GlowBar;
 /// </summary>
 abstract class Skin
 {
-    public static readonly Skin[] All = { new FluentSkin(), new AeroSkin(), new SevenSkin(), new EightSkin(), new XpSkin(),
+    public static readonly Skin[] All = { new FluentSkin(), new UpdateSkin(), new AeroSkin(), new SevenSkin(), new EightSkin(), new XpSkin(),
         new ClassicSkin(), new DarkGlassSkin(), new MaterialSkin(), new TerminalSkin(), new VinylSkin() };
     public static Skin Current => All[App.I.S.Skin];
     public static readonly bool AcrylicOk = Environment.OSVersion.Version.Build >= 22621; // backdrop do sistema: Win11 22H2+
@@ -1015,4 +1015,120 @@ sealed class VinylSkin : Skin
     }
 
     protected override void ArtFrame(Graphics g, RectangleF r) => Draw.Stroke(g, Wood, r, D(2), D(2));
+}
+
+/// <summary>
+/// Windows Update: o azul da tela "Trabalhando nas atualizações", letra fina e branca, e tudo meio bugado:
+/// texto com sombras ciano e magenta desalinhadas e faixas da tela deslocadas, que mudam a cada redesenho.
+/// </summary>
+sealed class UpdateSkin : Skin
+{
+    static readonly Color Blue = H(0x0067B8), Deep = H(0x00508F), Cyan = H(0x00F0FF), Pink = H(0xFF2BD6);
+    public override string Name => "Windows Update";
+    public override int Corner => 1;
+    public override float Radius => 0;
+    public override bool Border => false;
+    public override bool DarkFrame => true;
+    public override Color Fg => Color.White;
+    public override Color Sub => H(0xC9DDF0);
+    public override Color Hi => Color.White;
+    public override Color ButtonFg => Color.White;
+    public override Color TileFg(bool on) => on ? Blue : Color.White;
+    public override Color WidgetFg => Color.White;
+    public override Color WidgetSub => H(0xC9DDF0);
+    public override float ArtRadius => 0;
+    public override Font Title(float pt) => F("Segoe UI Light", pt + 1);
+    public override Font Big(float pt) => F("Segoe UI Light", pt);
+
+    /// <summary>Sorteio do glitch: muda a cada 0,6 s, mas é o mesmo para tudo desenhado no mesmo quadro.</summary>
+    static Random Noise(RectangleF r) => new(Environment.TickCount / 600 ^ (int)r.Width * 7919 ^ (int)r.Height * 104729);
+
+    /// <summary>Faixas finas da tela "fora do lugar", em ciano, magenta e azul claro.</summary>
+    static void Bands(Graphics g, RectangleF r, int n)
+    {
+        var rnd = Noise(r);
+        for (int i = 0; i < n; i++)
+        {
+            float y = r.Y + (float)rnd.NextDouble() * r.Height, h = D(1 + rnd.Next(3));
+            float x = r.X + (float)rnd.NextDouble() * r.Width * 0.6f, w = r.Width * (0.1f + (float)rnd.NextDouble() * 0.4f);
+            var c = (i % 3) switch { 0 => A(70, Cyan), 1 => A(60, Pink), _ => A(90, H(0x4FA3E3)) };
+            using var b = new SolidBrush(c);
+            g.FillRectangle(b, x, y, Math.Min(w, r.Right - x), Math.Min(h, r.Bottom - y));
+        }
+    }
+
+    public override void Text(Graphics g, string s, Font f, Color c, RectangleF r,
+        StringAlignment h = StringAlignment.Near, StringAlignment v = StringAlignment.Center)
+    {
+        // aberração cromática: cópias ciano e magenta um pouco para os lados
+        float k = Math.Max(1, D(1));
+        Draw.Text(g, s, f, A(c.A * 150 / 255, Cyan), new RectangleF(r.X - k, r.Y, r.Width, r.Height), h, v);
+        Draw.Text(g, s, f, A(c.A * 150 / 255, Pink), new RectangleF(r.X + k, r.Y, r.Width, r.Height), h, v);
+        Draw.Text(g, s, f, c, r, h, v);
+    }
+
+    protected override void NoArt(Graphics g, Color fg, Color hi)
+    {
+        // o círculo de bolinhas da tela de atualização, com um fantasma desalinhado
+        float a0 = Frame % 12 * 30;
+        void Dots(Color c, float dx)
+        {
+            using var b = new SolidBrush(c);
+            for (int i = 0; i < 5; i++)
+            {
+                double a = (a0 + i * 22) * Math.PI / 180;
+                g.FillEllipse(b, 32 + dx + 14 * (float)Math.Cos(a) - 2.5f, 32 + 14 * (float)Math.Sin(a) - 2.5f, 5, 5);
+            }
+        }
+        Dots(A(150, Pink), 2);
+        Dots(A(150, Cyan), -2);
+        Dots(Color.White, 0);
+    }
+
+    public override void Background(Graphics g, RectangleF r, bool opaque)
+    {
+        using (var b = new SolidBrush(A(opaque ? 255 : 245, Blue))) g.FillRectangle(b, r);
+        Bands(g, r, 6);
+    }
+
+    public override void Tile(Graphics g, RectangleF r, bool on)
+    {
+        if (on) { using var b = new SolidBrush(Color.White); g.FillRectangle(b, r); }
+        else { using var b = new SolidBrush(Deep); g.FillRectangle(b, r); }
+        Bands(g, r, 2);
+    }
+
+    public override void Switch(Graphics g, RectangleF r, float knob)
+    {
+        using (var b = new SolidBrush(knob > 0.5f ? A(110, Color.White) : Deep)) g.FillRectangle(b, r);
+        using (var p = new Pen(Color.White, Math.Max(1, D(1)))) g.DrawRectangle(p, r.X, r.Y, r.Width - 1, r.Height - 1);
+        float w = r.Height - D(6), x = r.X + D(3) + (r.Width - D(6) - w) * knob;
+        using (var b = new SolidBrush(Color.White)) g.FillRectangle(b, x, r.Y + D(3), w, w);
+    }
+
+    public override void Button(Graphics g, RectangleF r, bool hover, bool down)
+    {
+        if (!hover && !down) return;
+        using var b = new SolidBrush(A(down ? 80 : 40, Color.White));
+        g.FillRectangle(b, r);
+    }
+
+    public override void Bar(Graphics g, RectangleF r, float frac)
+    {
+        using (var b = new SolidBrush(A(70, Color.White))) g.FillRectangle(b, r);
+        using (var b = new SolidBrush(Color.White)) g.FillRectangle(b, r.X, r.Y, r.Width * frac, r.Height);
+        // um pedaço da barra "pulou" para o lado
+        var rnd = Noise(r);
+        float x = r.X + (float)rnd.NextDouble() * r.Width * 0.9f;
+        using (var b = new SolidBrush(A(200, rnd.Next(2) == 0 ? Cyan : Pink))) g.FillRectangle(b, x, r.Y - D(1), r.Width * 0.06f, r.Height + D(2));
+    }
+
+    public override void WidgetBack(Graphics g, RectangleF r, bool hover)
+    {
+        using (var b = new SolidBrush(Blue)) g.FillRectangle(b, r);
+        Bands(g, r, 3);
+        if (hover) { using var p = new Pen(A(150, Color.White)); g.DrawRectangle(p, r.X, r.Y, r.Width - 1, r.Height - 1); }
+    }
+
+    protected override void ArtFrame(Graphics g, RectangleF r) { using var p = new Pen(A(80, Color.White)); g.DrawRectangle(p, r.X, r.Y, r.Width - 1, r.Height - 1); }
 }

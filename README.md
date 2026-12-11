@@ -73,6 +73,7 @@ Os avisos, o player e o widget mudam de visual juntos. A tela de configurações
 | Estilo | Visual |
 | --- | --- |
 | Fluent | Windows 11: acrílico, cor de destaque do sistema, cantos arredondados, tema claro ou escuro |
+| Windows Update | O azul da tela de atualização, letra fina e tudo meio bugado: texto com fantasmas ciano e magenta e faixas deslocadas |
 | Frutiger Aero | Vidro azul-piscina, bolhas, brilho e verde-limão |
 | Windows 7 | Moldura de vidro, painel branco e botões em relevo |
 | Windows 8 | Cor sólida de destaque, cantos retos, letras finas |
@@ -140,11 +141,11 @@ Gera o `dist\GlowBar.exe` com o ícone embutido. Abrir ele de dentro da `dist` i
 
 ```powershell
 Compress-Archive dist\GlowBar.exe GlowBar.zip -Force
-gh release create v2.2.3 GlowBar.zip --title "GlowBar 2.2.3" --notes "o que mudou"
+gh release create v2.2.4 GlowBar.zip --title "GlowBar 2.2.4" --notes "o que mudou"
 ```
 
 Troque a versão no `<Version>` do `GlowBar.csproj` antes de compilar. O zip leva só o `.exe`, assim o navegador
-não bloqueia o download como faz com executáveis soltos. A tag (`v2.2.3`) precisa bater com o `<Version>`: é ela que o
+não bloqueia o download como faz com executáveis soltos. A tag (`v2.2.4`) precisa bater com o `<Version>`: é ela que o
 atualizador compara, e ele só aceita um zip com um `GlowBar.exe` dessa versão ou mais nova.
 
 ### Estrutura
@@ -152,7 +153,7 @@ atualizador compara, e ele só aceita um zip com um `GlowBar.exe` dessa versão 
 ```text
 Program.cs       # início, hook de teclado, configurações (registro), tema e o app na área de notificação
 Flyouts.cs       # janelas: base dos avisos, aviso de teclado, player, aviso de volume e widget da barra
-Skins.cs         # os 10 estilos (Fluent, Frutiger Aero, Windows 7, 8 e XP, Clássico 98, Vidro escuro, Material, Terminal, Vinil)
+Skins.cs         # os 11 estilos (Fluent, Windows Update, Frutiger Aero, Windows 7, 8 e XP, Clássico 98, Vidro escuro, Material, Terminal, Vinil)
 Media.cs         # música tocando pelo controle de mídia do Windows (título, capa, progresso, comandos)
 Volume.cs        # volume principal pela API de áudio do Windows
 Settings.cs      # tela de configurações com menu lateral e prévias dos estilos

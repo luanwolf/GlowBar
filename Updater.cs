@@ -35,6 +35,7 @@ static class Updater
     {
         using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("GlowBar-Updater"); // a API do GitHub recusa pedido sem User-Agent
+        http.DefaultRequestHeaders.ConnectionClose = true; // conexão nova a cada busca: uma guardada de horas atrás pode já ter sido fechada pelo GitHub
         var rel = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(await http.GetStringAsync(Api));
         var latest = Parse(rel.TryGetValue("tag_name", out var t) ? t as string : null);
         var mine = Assembly.GetExecutingAssembly().GetName().Version;

@@ -119,6 +119,7 @@ abstract class Flyout : Form
     /// <summary>Mostra o aviso. <paramref name="at"/>: canto superior esquerdo; nulo usa a posição escolhida nas configurações.</summary>
     protected void Open(Point? at)
     {
+        if (Native.FullscreenApp()) return; // jogo ou vídeo em tela cheia: não cobre
         bool onScreen = Visible && Elapsed < EnterMs + Hold;
         var s = Skin.Current;
         Native.Dwm(Handle, 20, s.DarkFrame ? 1 : 0);
@@ -657,6 +658,7 @@ sealed class TaskbarWidget : Form
     bool hover;
     int hoverBtn = -1;                                   // 0 play/pausa, 1 lista
     readonly Timer tick = new() { Interval = 33 };       // só roda com o letreiro correndo
+    readonly Timer recheck = new() { Interval = 500 };
     readonly Stopwatch marquee = Stopwatch.StartNew();
     string shownKey;
 
@@ -669,8 +671,10 @@ sealed class TaskbarWidget : Form
         proc = (h, ev, hwnd, obj, child, thread, time) =>
         {
             // troca de janela: a barra pode ter subido por cima. Janela da frente mudou de tamanho: pode ter ido para tela cheia (F11)
-            if (ev == 3 || (obj == 0 && hwnd == Native.GetForegroundWindow())) Sync();
+            if (ev == 3 || (obj == 0 && hwnd == Native.GetForegroundWindow())) { Sync(); recheck.Stop(); recheck.Start(); }
         };
+        // o Alt+Tab e a própria barra ainda se mexem logo depois da troca de janela: confere de novo
+        recheck.Tick += (s, e) => { recheck.Stop(); Sync(); };
         winHook = Native.SetWinEventHook(3, 3, IntPtr.Zero, proc, 0, 0, 0);                // EVENT_SYSTEM_FOREGROUND, fora do processo
         moveHook = Native.SetWinEventHook(0x800B, 0x800B, IntPtr.Zero, proc, 0, 0, 0);     // EVENT_OBJECT_LOCATIONCHANGE
     }
@@ -708,20 +712,8 @@ sealed class TaskbarWidget : Form
         bool autoHide = ((long)Native.SHAppBarMessage(4, ref abd) & 1) != 0; // ABM_GETSTATE & ABS_AUTOHIDE
         // shortcut: barra com ocultar automaticamente não mostra o widget; dá para acompanhar a barra se alguém pedir
         var screen = Screen.PrimaryScreen.Bounds;
-        return !autoHide && BarOnTop(bar)
+        return !autoHide && !Native.FullscreenApp()
             && bar.Bottom == screen.Bottom && bar.Width == screen.Width && bar.Height < screen.Height / 3;
-    }
-
-    /// <summary>
-    /// A barra está mesmo visível? Olha qual janela está no meio dela. Em tela cheia (vídeo, jogo) é o app;
-    /// sobreposições que só ocupam a tela sem esconder a barra não contam.
-    /// </summary>
-    static bool BarOnTop(Rectangle bar)
-    {
-        var h = Native.WindowFromPoint(new Native.POINT { X = bar.Left + bar.Width / 2, Y = bar.Top + bar.Height / 2 });
-        var cls = new System.Text.StringBuilder(32);
-        Native.GetClassName(Native.GetAncestor(h, 2), cls, cls.Capacity); // GA_ROOT
-        return cls.ToString() == "Shell_TrayWnd";
     }
 
     /// <summary>Mostra, esconde ou reposiciona. <paramref name="redraw"/>: música, tema ou estilo mudaram.</summary>

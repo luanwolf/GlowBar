@@ -157,7 +157,8 @@ sealed class SettingsForm : Form
                 var v = await App.I.Update(now: true); // achou: o app reinicia sozinho e reabre esta tela
                 desc.Text = v == null ? $"Versão {Installer.Version}. Já é a mais nova" : $"Instalando a versão {v.ToString(3)}…";
             }
-            catch { desc.Text = "Não deu para falar com o GitHub. Tente mais tarde"; }
+            catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or System.Threading.Tasks.TaskCanceledException) { desc.Text = "Não deu para falar com o GitHub. Tente mais tarde"; }
+            catch { desc.Text = "Não deu para instalar a versão nova. Tente de novo"; }
             check.Enabled = true;
         };
     }

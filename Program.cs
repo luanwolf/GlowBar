@@ -105,6 +105,34 @@ static class Native
     public delegate void WinEventProc(IntPtr hook, uint ev, IntPtr hwnd, int obj, int child, uint thread, uint time);
     [DllImport("user32.dll")] public static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr mod, WinEventProc proc, uint pid, uint tid, uint flags);
     [DllImport("user32.dll")] public static extern bool UnhookWinEvent(IntPtr hook);
+    [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
+    [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+
+    /// <summary>
+    /// Jogo, vídeo ou apresentação em tela cheia na frente: os avisos e o widget não aparecem por cima.
+    /// Vale o que o Windows chama de tela cheia exclusiva e também a janela da frente cobrindo o monitor inteiro
+    /// sem estar só maximizada (jogo em janela sem borda, vídeo em F11).
+    /// </summary>
+    public static bool FullscreenApp()
+    {
+        return SHQueryUserNotificationState(out int st) == 0 && st is 2 or 3 or 4 // ocupado (app em tela cheia), D3D exclusivo, apresentação
+            || CoversScreen(GetForegroundWindow());
+    }
+
+    /// <summary>A janela cobre o monitor inteiro sem ser só maximizada, e não é a área de trabalho, a barra ou o Alt+Tab.</summary>
+    public static bool CoversScreen(IntPtr h)
+    {
+        if (h == IntPtr.Zero || IsZoomed(h) || !GetWindowRect(h, out var r)) return false;
+        GetWindowThreadProcessId(h, out uint pid);
+        if (pid == (uint)Process.GetCurrentProcess().Id) return false;
+        var cls = new System.Text.StringBuilder(64);
+        GetClassName(h, cls, cls.Capacity);
+        // área de trabalho, barra e o Alt+Tab ocupam a tela toda sem ser tela cheia
+        if (cls.ToString() is "Progman" or "WorkerW" or "Shell_TrayWnd" or "XamlExplorerHostIslandWindow" or "MultitaskingViewFrame" or "ForegroundStaging" or "TaskSwitcherWnd")
+            return false;
+        return r.ToRect().Contains(Screen.FromHandle(h).Bounds);
+    }
 
     /// <summary>Barra de título da mesma cor do conteúdo, como nos apps do Win11.</summary>
     public static void Caption(IntPtr h, Color bg)
@@ -168,7 +196,7 @@ sealed class Settings
     public int Position = 7;   // grade 3x3 (0 = sup. esquerdo ... 8 = inf. direito); 7 = inferior centro
     public int Duration = 1500;
     public bool Caps = true, Num = true, Scroll = true;
-    public int Skin;           // 0 Fluent, 1 Frutiger Aero, 2 Windows 7, 3 Windows 8, 4 Windows XP
+    public int Skin;           // posição em Skin.All; no registro vai o nome da classe, que não muda quando entra estilo novo
     public bool Acrylic = true;
     public bool Widget = true, MediaKeys = true, ShuffleRepeat = true, VolumeOsd = true;
     public int WidgetSide;     // 0 esquerda, 1 direita (perto do relógio)
@@ -188,7 +216,9 @@ sealed class Settings
         s.Caps = I("Caps", 1) != 0;
         s.Num = I("Num", 1) != 0;
         s.Scroll = I("Scroll", 1) != 0;
-        s.Skin = Math.Min(GlowBar.Skin.All.Length - 1, Math.Max(0, I("Skin", 0)));
+        int id = Array.FindIndex(GlowBar.Skin.All, x => x.GetType().Name == k.GetValue("SkinId") as string);
+        int old = I("Skin", 0); // até a 2.2.3 só havia o número, na ordem antiga (sem o Windows Update na 2ª posição)
+        s.Skin = id >= 0 ? id : Math.Min(GlowBar.Skin.All.Length - 1, Math.Max(0, old == 0 ? 0 : old + 1));
         s.Acrylic = I("Acrylic", 1) != 0;
         s.Widget = I("Widget", 1) != 0;
         s.MediaKeys = I("MediaKeys", 1) != 0;
@@ -208,7 +238,8 @@ sealed class Settings
         k.SetValue("Caps", Caps ? 1 : 0);
         k.SetValue("Num", Num ? 1 : 0);
         k.SetValue("Scroll", Scroll ? 1 : 0);
-        k.SetValue("Skin", Skin);
+        k.SetValue("SkinId", GlowBar.Skin.All[Skin].GetType().Name);
+        k.SetValue("Skin", Skin <= 1 ? 0 : Skin - 1); // número na ordem antiga, para quem voltar a uma versão anterior
         k.SetValue("Acrylic", Acrylic ? 1 : 0);
         k.SetValue("Widget", Widget ? 1 : 0);
         k.SetValue("MediaKeys", MediaKeys ? 1 : 0);

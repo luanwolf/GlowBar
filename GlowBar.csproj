@@ -9,7 +9,7 @@
     <RootNamespace>GlowBar</RootNamespace>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>2.2.3</Version>
+    <Version>2.2.4</Version>
     <Product>GlowBar</Product>
     <GenerateAppConfig>false</GenerateAppConfig>
     <DebugType>none</DebugType>
