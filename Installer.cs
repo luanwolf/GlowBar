@@ -44,7 +44,7 @@ static class Installer
             using var k = Registry.CurrentUser.CreateSubKey(UninstallKey);
             k.SetValue("DisplayName", "GlowBar");
             k.SetValue("DisplayVersion", Version);
-            k.SetValue("Publisher", "GlowBar");
+            k.SetValue("Publisher", "Heyash Softwares"); // Aplicativos instalados
             k.SetValue("DisplayIcon", Exe);
             k.SetValue("InstallLocation", Dir);
             k.SetValue("UninstallString", $"\"{Exe}\" --uninstall");
@@ -73,7 +73,7 @@ static class Installer
             void Set(string name, object value) => lt.InvokeMember(name, BindingFlags.SetProperty, null, lnk, new[] { value });
             Set("TargetPath", Exe);
             Set("WorkingDirectory", Dir);
-            Set("Description", "Avisos de teclado, volume e player de música na barra de tarefas");
+            Set("Description", "Avisos de teclado, volume, brilho e modo avião, e player de música na barra de tarefas");
             lt.InvokeMember("Save", BindingFlags.InvokeMethod, null, lnk, null);
         }
         finally

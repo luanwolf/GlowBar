@@ -18,6 +18,14 @@ abstract class Skin
     public static readonly bool AcrylicOk = Environment.OSVersion.Version.Build >= 22621; // backdrop do sistema: Win11 22H2+
 
     public abstract string Name { get; }
+    /// <summary>Papel de parede da época do estilo, atrás do player nas prévias (de cima para baixo). Nulo: o azul do tema.</summary>
+    public virtual ColorBlend Wall => null;
+    protected static ColorBlend Blend(params (int rgb, float at)[] stops)
+    {
+        var b = new ColorBlend(stops.Length);
+        for (int i = 0; i < stops.Length; i++) { b.Colors[i] = H(stops[i].rgb); b.Positions[i] = stops[i].at; }
+        return b;
+    }
     public virtual int Corner => 2;          // DWMWA_WINDOW_CORNER_PREFERENCE: 1 reto, 2 redondo, 3 pouco redondo
     public virtual float Radius => D(8);     // o mesmo arredondamento, para as prévias
     public virtual bool Border => true;
@@ -73,7 +81,7 @@ abstract class Skin
     public bool Marquee(Graphics g, string s, Font f, Color c, RectangleF r, double t, StringAlignment v = StringAlignment.Center)
     {
         s ??= "";
-        float w = g.MeasureString(s, f).Width;
+        float w = Draw.Measure(g, s, f);
         if (w <= r.Width) { Text(g, s, f, c, r, StringAlignment.Near, v); return false; }
         const double Pause = 2.5; // parado no começo, para dar tempo de ler
         float gap = D(36), loop = w + gap, speed = D(28);
@@ -260,8 +268,9 @@ sealed class FluentSkin : Skin
 /// <summary>Frutiger Aero: vidro azul-piscina brilhante, bolhas e verde-limão.</summary>
 sealed class AeroSkin : Skin
 {
-    static readonly Color Sky = H(0x5CCBF7), Sea = H(0x1A8BD6), Lime = H(0x8DE23B), Leaf = H(0x2FA414);
+    static readonly Color Sky = H(0x34ABEB), Sea = H(0x1172C4) /* mais fundos: texto branco legível */, Lime = H(0x8DE23B), Leaf = H(0x2FA414);
     public override string Name => "Frutiger Aero";
+    public override ColorBlend Wall => Blend((0x2C9BE6, 0), (0xBDEBFF, 0.6f), (0x8FD45A, 0.62f), (0x3E9A2C, 1));
     public override float Radius => D(8);
     public override bool DarkFrame => false;
     public override Color Fg => Color.White;
@@ -306,7 +315,7 @@ sealed class AeroSkin : Skin
     public override void Text(Graphics g, string s, Font f, Color c, RectangleF r, StringAlignment h, StringAlignment v)
     {
         var shadow = r; shadow.Offset(0, Math.Max(1, D(1)));
-        Draw.Text(g, s, f, A(c.A / 2, H(0x0A3D6B)), shadow, h, v);
+        Draw.Text(g, s, f, A(c.A * 3 / 4, H(0x0A3D6B)), shadow, h, v);
         Draw.Text(g, s, f, c, r, h, v);
     }
 
@@ -367,6 +376,7 @@ sealed class SevenSkin : Skin
 {
     static readonly Color Ink = H(0x1E1E1E), Gray = H(0x5A5A5A), Blue = H(0x3C7FB1), Green1 = H(0x48DB48), Green2 = H(0x0FA81F);
     public override string Name => "Windows 7";
+    public override ColorBlend Wall => Blend((0x08306B, 0), (0x2E8BD8, 0.5f), (0x0B4A8F, 1));
     public override int Corner => 3;
     public override float Radius => D(4);
     public override bool DarkFrame => false;
@@ -470,6 +480,7 @@ sealed class SevenSkin : Skin
 sealed class EightSkin : Skin
 {
     public override string Name => "Windows 8";
+    public override ColorBlend Wall => Blend((0x004650, 0), (0x00808C, 1));
     public override int Corner => 1;
     public override float Radius => 0;
     public override bool Border => false;
@@ -542,6 +553,7 @@ sealed class XpSkin : Skin
 {
     static readonly Color Navy = H(0x003C74), Shadow = H(0x0A246A), Green1 = H(0xA6EB9B), Green2 = H(0x2DB51F);
     public override string Name => "Windows XP";
+    public override ColorBlend Wall => Blend((0x2F6FD0, 0), (0x9FD0FF, 0.58f), (0x6DB33F, 0.6f), (0x2F7417, 1));
     public override int Corner => 3;
     public override float Radius => D(4);
     public override bool Border => false;
@@ -651,6 +663,7 @@ sealed class ClassicSkin : Skin
 {
     static readonly Color Face = H(0xC0C0C0), Shade = H(0x808080), Darkest = H(0x404040), Navy = H(0x000080);
     public override string Name => "Clássico 98";
+    public override ColorBlend Wall => Blend((0x008080, 0), (0x008080, 1));
     public override int Corner => 1;
     public override float Radius => 0;
     public override bool Border => false;
@@ -735,6 +748,7 @@ sealed class DarkGlassSkin : Skin
 {
     static readonly Color Ink = H(0x0D0F12), Coal = H(0x1B1F25), Steel = H(0x2A3038), Cyan = H(0x4FC3F7), Deep = H(0x1E5F8A);
     public override string Name => "Vidro escuro";
+    public override ColorBlend Wall => Blend((0x1A1030, 0), (0x55288A, 1));
     public override float Radius => D(8);
     public override bool DarkFrame => true;
     public override Color Fg => H(0xE8EEF5);
@@ -808,6 +822,7 @@ sealed class MaterialSkin : Skin
 {
     static readonly Color Surf = H(0xF3EDF7), Prim = H(0x6750A4), Cont = H(0xE8DEF8), OnSurf = H(0x1D1B20), Var = H(0x625B71);
     public override string Name => "Material";
+    public override ColorBlend Wall => Blend((0x283593, 0), (0x00897B, 1));
     public override float Radius => D(8);
     public override bool Border => false;
     public override bool DarkFrame => false;
@@ -865,6 +880,7 @@ sealed class TerminalSkin : Skin
 {
     static readonly Color Phos = H(0x33FF66), Dim = H(0x1FA83F), Black = H(0x050A05), Line = H(0x1F5F1F);
     public override string Name => "Terminal";
+    public override ColorBlend Wall => Blend((0x041A0A, 0), (0x0F4A1E, 1));
     public override int Corner => 1;
     public override float Radius => 0;
     public override bool Border => false;
@@ -954,6 +970,7 @@ sealed class VinylSkin : Skin
 {
     static readonly Color Cream = H(0xF2E6CF), Wood = H(0x7A4E2D), Brick = H(0xC8553D), Ink = H(0x3B2414), Sand = H(0xD9C4A0);
     public override string Name => "Vinil";
+    public override ColorBlend Wall => Blend((0x2B1608, 0), (0x8A4B1C, 1));
     public override int Corner => 3;
     public override float Radius => D(4);
     public override bool Border => false;
@@ -1025,6 +1042,7 @@ sealed class UpdateSkin : Skin
 {
     static readonly Color Blue = H(0x0067B8), Deep = H(0x00508F), Cyan = H(0x00F0FF), Pink = H(0xFF2BD6);
     public override string Name => "Windows Update";
+    public override ColorBlend Wall => Blend((0x0A1A33, 0), (0x1B3D73, 1));
     public override int Corner => 1;
     public override float Radius => 0;
     public override bool Border => false;
@@ -1044,14 +1062,14 @@ sealed class UpdateSkin : Skin
     static Random Noise(RectangleF r) => new(Environment.TickCount / 600 ^ (int)r.Width * 7919 ^ (int)r.Height * 104729);
 
     /// <summary>Faixas finas da tela "fora do lugar", em ciano, magenta e azul claro.</summary>
-    static void Bands(Graphics g, RectangleF r, int n)
+    static void Bands(Graphics g, RectangleF r, int n, float alpha = 1)
     {
         var rnd = Noise(r);
         for (int i = 0; i < n; i++)
         {
             float y = r.Y + (float)rnd.NextDouble() * r.Height, h = D(1 + rnd.Next(3));
             float x = r.X + (float)rnd.NextDouble() * r.Width * 0.6f, w = r.Width * (0.1f + (float)rnd.NextDouble() * 0.4f);
-            var c = (i % 3) switch { 0 => A(70, Cyan), 1 => A(60, Pink), _ => A(90, H(0x4FA3E3)) };
+            var c = (i % 3) switch { 0 => A((int)(70 * alpha), Cyan), 1 => A((int)(60 * alpha), Pink), _ => A((int)(90 * alpha), H(0x4FA3E3)) };
             using var b = new SolidBrush(c);
             g.FillRectangle(b, x, y, Math.Min(w, r.Right - x), Math.Min(h, r.Bottom - y));
         }
@@ -1088,7 +1106,7 @@ sealed class UpdateSkin : Skin
     public override void Background(Graphics g, RectangleF r, bool opaque)
     {
         using (var b = new SolidBrush(A(opaque ? 255 : 245, Blue))) g.FillRectangle(b, r);
-        Bands(g, r, 6);
+        Bands(g, r, 6, 0.4f); // passam por trás do texto: fortes demais, apagavam "Volume" e "Caps Lock"
     }
 
     public override void Tile(Graphics g, RectangleF r, bool on)

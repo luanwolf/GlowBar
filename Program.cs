@@ -198,7 +198,7 @@ sealed class Settings
     public bool Caps = true, Num = true, Scroll = true;
     public int Skin;           // posição em Skin.All; no registro vai o nome da classe, que não muda quando entra estilo novo
     public bool Acrylic = true;
-    public bool Widget = true, MediaKeys = true, ShuffleRepeat = true, VolumeOsd = true;
+    public bool Widget = true, MediaKeys = true, ShuffleRepeat = true, VolumeOsd = true, Airplane = true, Brightness = true;
     public int WidgetSide;     // 0 esquerda, 1 direita (perto do relógio)
     public bool FirstRun;
 
@@ -224,6 +224,8 @@ sealed class Settings
         s.MediaKeys = I("MediaKeys", 1) != 0;
         s.ShuffleRepeat = I("ShuffleRepeat", 1) != 0;
         s.VolumeOsd = I("VolumeOsd", 1) != 0;
+        s.Airplane = I("Airplane", 1) != 0;
+        s.Brightness = I("Brightness", 1) != 0;
         s.WidgetSide = Math.Min(1, Math.Max(0, I("WidgetSide", 0)));
         return s;
     }
@@ -245,6 +247,8 @@ sealed class Settings
         k.SetValue("MediaKeys", MediaKeys ? 1 : 0);
         k.SetValue("ShuffleRepeat", ShuffleRepeat ? 1 : 0);
         k.SetValue("VolumeOsd", VolumeOsd ? 1 : 0);
+        k.SetValue("Airplane", Airplane ? 1 : 0);
+        k.SetValue("Brightness", Brightness ? 1 : 0);
         k.SetValue("WidgetSide", WidgetSide);
     }
 
@@ -400,8 +404,100 @@ static class Draw
         StringAlignment h = StringAlignment.Near, StringAlignment v = StringAlignment.Center)
     {
         using var b = new SolidBrush(c);
-        using var sf = new StringFormat { Alignment = h, LineAlignment = v, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
-        g.DrawString(s, f, b, r, sf);
+        var runs = Runs(s);
+        if (runs == null)
+        {
+            using var sf = new StringFormat { Alignment = h, LineAlignment = v, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
+            g.DrawString(s, f, b, r, sf);
+            return;
+        }
+        // com emoji: cada pedaço na sua fonte, um depois do outro; o que não cabe termina em "…"
+        var ef = EmojiFont(f);
+        float pad = Pad(g, f), w = Width(g, runs, f, ef);
+        if (w > r.Width - 2 * pad)
+        {
+            runs = Cut(g, runs, f, ef, r.Width - 2 * pad - g.MeasureString("…", f, PointF.Empty, Typo).Width);
+            runs.Add(("…", false));
+            w = Width(g, runs, f, ef);
+            h = StringAlignment.Near;
+        }
+        float x = h == StringAlignment.Center ? r.X + (r.Width - w) / 2 : h == StringAlignment.Far ? r.Right - pad - w : r.X + pad;
+        using var sf2 = (StringFormat)Typo.Clone();
+        sf2.LineAlignment = v;
+        foreach (var (t, emoji) in runs)
+        {
+            var rf = emoji ? ef : f;
+            float rw = g.MeasureString(t, rf, PointF.Empty, Typo).Width;
+            g.DrawString(t, rf, b, new RectangleF(x, r.Y, rw, r.Height), sf2);
+            x += rw;
+        }
+    }
+
+    /// <summary>Largura do texto como <see cref="Text"/> desenha (o letreiro precisa saber se cabe).</summary>
+    public static float Measure(Graphics g, string s, Font f)
+    {
+        var runs = Runs(s);
+        return runs == null ? g.MeasureString(s ?? "", f).Width : Width(g, runs, f, EmojiFont(f)) + 2 * Pad(g, f);
+    }
+
+    // O GDI+ não troca de fonte sozinho: emoji no Segoe UI vira um quadrado. A Segoe UI Emoji tem, além das
+    // cores, o contorno de cada emoji, e é ele que o GDI+ desenha: o emoji sai em uma cor, a do texto.
+    static readonly StringFormat Typo = new(StringFormat.GenericTypographic)
+    {
+        FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.NoClip | StringFormatFlags.MeasureTrailingSpaces,
+    };
+
+    static Font EmojiFont(Font f) => Theme.F("Segoe UI Emoji", f.SizeInPoints);
+
+    /// <summary>Recuo que o DrawString comum deixa nas pontas; o texto com emoji usa o mesmo, para não pular de lugar.</summary>
+    static float Pad(Graphics g, Font f) => (g.MeasureString("a", f).Width - g.MeasureString("a", f, PointF.Empty, Typo).Width) / 2;
+
+    static bool IsEmoji(string s, int i) => char.IsSurrogate(s[i]) || s[i] is >= '\u2600' and <= '\u27BF' or '\u20E3';
+
+    /// <summary>Pedaços de texto comum e de emoji, em ordem. Nulo se não há emoji (o caminho rápido de sempre).</summary>
+    internal static List<(string t, bool emoji)> Runs(string s)
+    {
+        if (string.IsNullOrEmpty(s)) return null;
+        int k = 0;
+        while (k < s.Length && !IsEmoji(s, k) && s[k] != '\uFE0F' && s[k] != '\u200D') k++;
+        if (k == s.Length) return null;
+        var list = new List<(string, bool)>();
+        var sb = new System.Text.StringBuilder();
+        bool cur = false;
+        for (int i = 0; i < s.Length; i++)
+        {
+            char ch = s[i];
+            if (ch is '\uFE0F' or '\u200D') continue; // invisíveis: o GDI+ não junta sequências (👨‍👩‍👧 sai pessoa por pessoa)
+            if (i + 1 < s.Length && char.IsSurrogatePair(ch, s[i + 1]) && char.ConvertToUtf32(ch, s[i + 1]) is >= 0x1F3FB and <= 0x1F3FF)
+            { i++; continue; } // tom de pele: sozinho vira um quadradinho
+            bool e = IsEmoji(s, i);
+            if (e != cur && sb.Length > 0) { list.Add((sb.ToString(), cur)); sb.Clear(); }
+            cur = e;
+            sb.Append(ch);
+        }
+        if (sb.Length > 0) list.Add((sb.ToString(), cur));
+        return list;
+    }
+
+    static float Width(Graphics g, List<(string t, bool emoji)> runs, Font f, Font ef)
+    {
+        float w = 0;
+        foreach (var (t, e) in runs) w += g.MeasureString(t, e ? ef : f, PointF.Empty, Typo).Width;
+        return w;
+    }
+
+    /// <summary>Tira do fim (um caractere ou um emoji por vez) até caber em <paramref name="max"/>.</summary>
+    static List<(string t, bool emoji)> Cut(Graphics g, List<(string t, bool emoji)> runs, Font f, Font ef, float max)
+    {
+        var res = new List<(string t, bool emoji)>(runs);
+        while (res.Count > 0 && Width(g, res, f, ef) > max)
+        {
+            var (t, e) = res[res.Count - 1];
+            int n = t.Length - (t.Length >= 2 && char.IsLowSurrogate(t[t.Length - 1]) ? 2 : 1);
+            string rest = n > 0 ? t.Substring(0, n).TrimEnd() : "";
+            if (rest.Length == 0) res.RemoveAt(res.Count - 1); else res[res.Count - 1] = (rest, e);
+        }
+        return res;
     }
 }
 
@@ -419,6 +515,8 @@ sealed class App : ApplicationContext
     readonly TaskbarWidget widget;
     readonly VolumeFlyout volume;
     readonly KeyboardHook hook;
+    readonly AirplaneWatch airplane;
+    readonly BrightnessWatch brightness;
     readonly RegisteredWaitHandle wait, removeWait;
     SettingsForm form;
     bool caps, num, scroll;
@@ -454,6 +552,8 @@ sealed class App : ApplicationContext
 
         bool volumeOk = Volume.Ok; // testa a API de som aqui, e não dentro do hook
         hook = new KeyboardHook(vk => ui.BeginInvoke((Action)(() => OnKey(vk))), vk => volumeOk && S.VolumeOsd);
+        airplane = new AirplaneWatch(on => ui.BeginInvoke((Action)(() => { if (S.Airplane) osd.Display(3, on); })));
+        brightness = new BrightnessWatch(b => ui.BeginInvoke((Action)(() => { if (S.Brightness) volume.Display(b / 100f, false, true); })));
         wait = ThreadPool.RegisterWaitForSingleObject(showEvt, (o, t) => ui.BeginInvoke((Action)ShowSettings), null, -1, false);
         removeWait = ThreadPool.RegisterWaitForSingleObject(removeEvt, (o, t) => ui.BeginInvoke((Action)(() => Uninstall())), null, -1, false);
         if (uninstall) ui.BeginInvoke((Action)(() => Uninstall(quitIfCanceled: true)));
@@ -603,6 +703,8 @@ sealed class App : ApplicationContext
     }
 
     public void Preview() => osd.Display(0, Native.IsOn(0x14));
+    public void PreviewAirplane() => osd.Display(3, !airplane.On); // mostra a troca que aconteceria
+    public void PreviewBrightness() => volume.Display(brightness.Level / 100f, false, true);
     public void SetTray(bool v) { S.ShowTray = v; S.Save(); tray.Visible = v; }
     public void RefreshTheme() { form?.ApplyTheme(); osd.Invalidate(); volume.Invalidate(); player.Invalidate(); widget.Sync(true); }
 
@@ -636,6 +738,8 @@ sealed class App : ApplicationContext
         wait.Unregister(null);
         removeWait.Unregister(null);
         hook.Dispose();
+        airplane.Dispose();
+        brightness.Dispose();
         updates?.Stop();
         tray.Visible = false;
         tray.Dispose();

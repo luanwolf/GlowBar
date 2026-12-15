@@ -32,7 +32,7 @@ $iconImg.Dispose(); Remove-Item $tmp
 $title = New-Object System.Drawing.Font 'Segoe UI Variable Display Semibold', 54
 $sub = New-Object System.Drawing.Font 'Segoe UI Variable Text', 17
 $g.DrawString('GlowBar', $title, (New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::White)), 290, 70)
-$g.DrawString("Avisos de teclado e volume no estilo do Windows 11`ne um mini player de música na barra de tarefas", $sub, (New-Object System.Drawing.SolidBrush (Col '#B8C7D1')), 296, 160)
+$g.DrawString("Avisos de teclado, volume, brilho e modo avião`nno estilo do Windows 11 e um mini player na barra de tarefas", $sub, (New-Object System.Drawing.SolidBrush (Col '#B8C7D1')), 296, 160)
 
 $dir = Join-Path $PSScriptRoot 'assets'; New-Item -ItemType Directory -Force $dir | Out-Null
 $bmp.Save((Join-Path $dir 'banner.png'), [System.Drawing.Imaging.ImageFormat]::Png)

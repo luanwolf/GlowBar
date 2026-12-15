@@ -259,7 +259,7 @@ abstract class Flyout : Form
 sealed class LockOsd : Flyout
 {
     public const int W = 320, H = 80;
-    static readonly string[] Names = { "Caps Lock", "Num Lock", "Scroll Lock" };
+    static readonly string[] Names = { "Caps Lock", "Num Lock", "Scroll Lock", "Modo avião" };
     const double KnobMs = 280;
     int kind;
     bool on;
@@ -294,15 +294,17 @@ sealed class LockOsd : Flyout
         var tile = new RectangleF(p, p, k, k);
         s.Tile(g, tile, on);
         var gc = s.TileFg(on);
-        if (kind == 2) s.Glyph(g, "", 17f, gc, tile);
+        if (kind == 3) s.Glyph(g, "\uE709", 17f, gc, tile); // avião
+        else if (kind == 2) s.Glyph(g, "", 17f, gc, tile);
         else s.Text(g, kind == 0 ? (on ? "A" : "a") : "1", s.Big(18f), gc, new RectangleF(tile.X, tile.Y - D(1), tile.Width, tile.Height), StringAlignment.Center, StringAlignment.Center);
 
         float sw = D(40), sh = D(20), tx = tile.Right + D(14), tw = w - tx - sw - p - D(10);
         s.Text(g, Names[kind], s.Title(11.5f), s.Fg, new RectangleF(tx, p - D(1), tw, k / 2), StringAlignment.Near, StringAlignment.Far);
         var sc = on ? s.Hi : s.Sub;
         float sy = p + k / 2 + D(2);
-        s.Text(g, on ? "" : "", F(IconFamily, 9f), sc, new RectangleF(tx, sy, D(16), D(18)), StringAlignment.Near, StringAlignment.Center);
-        s.Text(g, on ? "Ativado" : "Desativado", s.Body(9.5f), sc, new RectangleF(tx + D(16), sy, tw - D(16), D(18)), StringAlignment.Near, StringAlignment.Center);
+        float ix = kind == 3 ? 0 : D(16); // cadeado só nas teclas de bloqueio
+        if (kind != 3) s.Text(g, on ? "" : "", F(IconFamily, 9f), sc, new RectangleF(tx, sy, D(16), D(18)), StringAlignment.Near, StringAlignment.Center);
+        s.Text(g, on ? "Ativado" : "Desativado", s.Body(9.5f), sc, new RectangleF(tx + ix, sy, tw - ix, D(18)), StringAlignment.Near, StringAlignment.Center);
         s.Switch(g, new RectangleF(w - p - sw, (h - sh) / 2, sw, sh), knob);
     }
 }
@@ -813,20 +815,20 @@ sealed class TaskbarWidget : Form
     }
 }
 
-/// <summary>Aviso de volume no lugar do aviso do Windows: ícone, porcentagem e barra.</summary>
+/// <summary>Aviso de volume no lugar do aviso do Windows (e de brilho da tela): ícone, porcentagem e barra.</summary>
 sealed class VolumeFlyout : Flyout
 {
     public const int W = 320, H = 72;
     float level;
-    bool mute;
+    bool mute, bright;
 
     public VolumeFlyout() : base(W, H) { }
 
     protected override Color? BaseColor => OsdTint;
 
-    public void Display(float level, bool mute)
+    public void Display(float level, bool mute, bool bright = false)
     {
-        this.level = level; this.mute = mute;
+        this.level = level; this.mute = mute; this.bright = bright;
         Open(null);
         Invalidate();
     }
@@ -838,12 +840,12 @@ sealed class VolumeFlyout : Flyout
         var tile = new RectangleF(p, p, k, k);
         s.Tile(g, tile, !mute);
         // alto-falante com X no mudo ou no 0%, e de 1 a 3 ondas conforme o volume sobe
-        string icon = mute || level < 0.005f ? "\uE74F" : level <= 0.33f ? "\uE993" : level <= 0.66f ? "\uE994" : "\uE995";
+        string icon = bright ? "\uE706" : mute || level < 0.005f ? "\uE74F" : level <= 0.33f ? "\uE993" : level <= 0.66f ? "\uE994" : "\uE995";
         s.Glyph(g, icon, 15f, s.TileFg(!mute), tile);
 
         float tx = tile.Right + D(14), tw = Width - tx - p - D(4);
         var row = new RectangleF(tx, p - D(2), tw, k / 2);
-        s.Text(g, "Volume", s.Title(11f), s.Fg, row);
+        s.Text(g, bright ? "Brilho" : "Volume", s.Title(11f), s.Fg, row);
         s.Text(g, mute ? "Mudo" : $"{Math.Round(level * 100)}%", s.Body(10f), mute ? s.Sub : s.Fg, row, StringAlignment.Far);
         s.Bar(g, new RectangleF(tx, p + k * 0.72f - D(2), tw, D(4)), mute ? 0 : level);
     }

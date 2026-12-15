@@ -83,6 +83,10 @@ sealed class SettingsForm : Form
                     KeyChip("Num", S.Num, v => S.Num = v),
                     KeyChip("Scroll", S.Scroll, v => S.Scroll = v),
                 });
+                Row("", "Modo avião", "Avisa quando o modo avião liga ou desliga",
+                    new Control[] { TestButton("modo avião", App.I.PreviewAirplane), Toggle(S.Airplane, v => { S.Airplane = v; S.Save(); }) });
+                Row("", "Brilho", "Mostra o nível quando o brilho da tela do notebook muda",
+                    new Control[] { TestButton("brilho", App.I.PreviewBrightness), Toggle(S.Brightness, v => { S.Brightness = v; S.Save(); }) });
                 break;
 
             case 1:
@@ -354,6 +358,10 @@ sealed class SettingsForm : Form
         return t;
     }
 
+    /// <summary>Mostra o aviso agora, sem esperar o sistema (modo avião e brilho são difíceis de provocar).</summary>
+    static RoundButton TestButton(string what, Action show) =>
+        new RoundButton("Testar", RoundButton.Kind.Link) { AccessibleName = "Testar aviso de " + what }.Also(b => b.Click += (s, e) => show());
+
     Chip KeyChip(string text, bool v, Action<bool> set)
     {
         var c = new Chip(text, v) { AccessibleName = text + " Lock" };
@@ -501,8 +509,11 @@ sealed class StylePicker : FluentControl
         for (int i = 0; i < Skin.All.Length; i++)
         {
             var c = Cell(i);
+            var s = Skin.All[i];
             var wall = new RectangleF(c.X + 0.5f, c.Y + 0.5f, c.Width - 1, c.Height - D(30));
-            using (var b = new LinearGradientBrush(wall, Dark ? H(0x0F2A5C) : H(0xD5E5FF), Dark ? H(0x5B86E0) : H(0x86ACF2), 35f))
+            using (var b = s.Wall == null
+                ? new LinearGradientBrush(wall, Dark ? H(0x0F2A5C) : H(0xD5E5FF), Dark ? H(0x5B86E0) : H(0x86ACF2), 35f)
+                : new LinearGradientBrush(RectangleF.Inflate(wall, 0, 1), Color.Black, Color.Black, 90f) { InterpolationColors = s.Wall })
             using (var p = Draw.Round(wall, D(6)))
                 g.FillPath(b, p);
 
@@ -510,7 +521,6 @@ sealed class StylePicker : FluentControl
             var bmp = cache[i] ??= Render(i);
             float scale = Math.Min((wall.Width - D(24)) / bmp.Width, (wall.Height - D(20)) / bmp.Height);
             var dst = new RectangleF(wall.X + (wall.Width - bmp.Width * scale) / 2, wall.Y + (wall.Height - bmp.Height * scale) / 2, bmp.Width * scale, bmp.Height * scale);
-            var s = Skin.All[i];
             float rad = s.Radius * scale;
             var shadow = dst; shadow.Offset(0, D(3));
             Draw.Fill(g, Color.FromArgb(55, 0, 0, 0), RectangleF.Inflate(shadow, D(1), D(1)), rad + D(1));
